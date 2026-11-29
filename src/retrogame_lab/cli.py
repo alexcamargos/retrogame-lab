@@ -9,6 +9,7 @@ import json
 import subprocess
 import sys
 import warnings
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Annotated
 
@@ -21,8 +22,11 @@ from retrogame_lab.auditor import Severity, run_full_audit
 from retrogame_lab.config import SUPPORTED_PLATFORMS, find_repo_root
 from retrogame_lab.fetcher import run_interactive_fetcher
 from retrogame_lab.ingestion import import_rom, import_roms_batch
+from retrogame_lab.ps2_cards import prepare_ps2_card
 from retrogame_lab.sanitizer import sanitize_directory
 from retrogame_lab.syncthing import (
+    ValidationItem,
+    ValidationStatus,
     apply_android_syncthing_setup,
     apply_windows_syncthing_config,
     render_syncthing_report,
@@ -810,6 +814,35 @@ def audit_library_alias(
     audit(repo_path=repo_path, json_output=json_output, full=full)
 
 
+@app.command(name="ps2-card")
+def ps2_card(
+    rom: Annotated[Path | None, typer.Option(help="ROM reconhecida na lista do PCSX2.")] = None,
+    repo_path: Annotated[Path | None, typer.Option("--path", "-p")] = None,
+    apply: Annotated[bool, typer.Option(help="Salva os perfis e faz backup dos INIs.")] = False,
+    new_card: Annotated[bool, typer.Option(help="Permite o primeiro cartão deste título.")] = False,
+) -> None:
+    """Mostra ou aplica a migração de cartões individuais do PCSX2 portátil.
+
+    Args:
+        rom: ROM a vincular a um cartão individual.
+        repo_path: Raiz do projeto, quando informada.
+        apply: Autoriza alterações nos arquivos INI.
+        new_card: Autoriza a criação do primeiro cartão desse título no próximo boot.
+
+    Raises:
+        typer.Exit: Se a configuração ou o cartão exigirem revisão.
+    """
+    try:
+        messages = prepare_ps2_card(
+            repo_path or find_repo_root(), rom, apply=apply, new_card=new_card
+        )
+        for message in messages:
+            console.print(message, markup=False)
+    except (OSError, ValueError) as err:
+        console.print(f"PS2: {err}", markup=False)
+        raise typer.Exit(code=1) from err
+
+
 @app.command()
 def launch(
     platform: Annotated[
@@ -842,6 +875,9 @@ def launch(
             help="Modo de seleção de GPU ('auto', 'igpu', 'dgpu'). Padrão: 'auto'.",
         ),
     ] = "auto",
+    new_ps2_card: Annotated[
+        bool, typer.Option(help="Autoriza a criação do primeiro cartão de um jogo de PS2.")
+    ] = False,
 ) -> None:
     """Inicializa um jogo emulando a plataforma com calibração dinâmica de hardware.
 
@@ -850,6 +886,7 @@ def launch(
         rom_path: Caminho da ROM.
         fullscreen: Flag para tela cheia ou janela.
         gpu_mode: Modo de preferência de GPU.
+        new_ps2_card: Autoriza a criação inicial de um cartão individual no PS2.
 
     Returns:
         None.
@@ -869,6 +906,8 @@ def launch(
         pwsh_args.append("-Fullscreen")
     else:
         pwsh_args.append("-Windowed")
+    if new_ps2_card:
+        pwsh_args.append("-NewPs2Card")
 
     try:
         code = run_pwsh_script("launch.ps1", pwsh_args)
@@ -995,7 +1034,7 @@ def syncthing_cmd(
         typer.Option(
             "--apply",
             "-a",
-            help="Aplica correções e gera configurações automaticamente no Windows e Android.",
+            help="Aplica configurações no Windows e confirma o pareamento no Android.",
         ),
     ] = False,
     android: Annotated[
@@ -1017,7 +1056,7 @@ def syncthing_cmd(
         typer.Option(
             "--device-id",
             "-d",
-            help="Identificador do dispositivo Android no ADB (opcional).",
+            help="Serial ADB do Android. Obrigatório quando há mais de um aparelho autorizado.",
         ),
     ] = "",
     start: Annotated[
@@ -1042,15 +1081,12 @@ def syncthing_cmd(
 
     Args:
         repo_path: Caminho raiz opcional do repositório.
-        apply: Se True, aplica correções automáticas e gera arquivos de configuração.
+        apply: Se True, aplica configurações e verifica o pareamento.
         android: Se True, inclui validações e automações no Android via ADB.
         windows: Se True, inclui validações e automações no Windows.
-        device_id: ID opcional do dispositivo Android no ADB.
+        device_id: Serial ADB do aparelho escolhido, se informado.
         start: Se True, inicia o daemon do Syncthing em segundo plano se estiver parado.
         json_output: Se True, formata a saída em JSON estruturado.
-
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se a raiz não for encontrada ou se erros críticos forem detectados.
@@ -1076,48 +1112,75 @@ def syncthing_cmd(
             if not json_output:
                 console.print("  [green]• [Windows][/green] Daemon iniciado em segundo plano.")
 
-    apply_failed = False
-    if apply:
+    selected_serial = report.android_adb_serial if android else None
+    identity = report.android_identity if android and windows else None
+    preflight_error = None
+    if apply and android:
+        if not selected_serial:
+            preflight_error = "Selecione um aparelho Android autorizado antes de aplicar."
+        elif windows and (identity is None or identity.adb_serial != selected_serial):
+            preflight_error = "Confirme o ID do Syncthing no Android selecionado antes de aplicar."
+        elif identity and identity.syncthing_id == report.windows_device_id:
+            preflight_error = "O Android e o Windows apresentam o mesmo ID Syncthing."
+
+    apply_failed = preflight_error is not None
+    apply_items: list[ValidationItem] = []
+    if preflight_error:
+        report.items.append(
+            ValidationItem(
+                target="Android",
+                category="Identidade",
+                status=ValidationStatus.ERROR,
+                message=preflight_error,
+            )
+        )
+
+    if apply and not apply_failed:
         if not json_output:
             console.print(
                 "\n[bold cyan]>>> Aplicando auto-configuração do Syncthing...[/bold cyan]"
             )
 
+        windows_setup = None
         if windows:
             try:
-                win_actions = apply_windows_syncthing_config(
+                windows_setup = apply_windows_syncthing_config(
                     repo_root=resolved_root,
-                    android_device_id=report.android_device_id,
+                    android_device_id=identity.syncthing_id if identity else None,
                 )
                 if not json_output:
-                    for act in win_actions:
+                    for act in windows_setup.actions:
                         console.print(f"  [green]• [Windows][/green] {act}")
-            except Exception as err:
+            except (OSError, RuntimeError, ValueError, ET.ParseError) as err:
                 apply_failed = True
-                if not json_output:
-                    console.print(f"  [bold red]• [Windows] Falha ao aplicar:[/bold red] {err}")
+                apply_items.append(
+                    ValidationItem("Windows", "Provisionamento", ValidationStatus.ERROR, str(err))
+                )
 
-        if android and report.android_connected:
+        if selected_serial and not apply_failed:
             try:
                 and_actions = apply_android_syncthing_setup(
                     repo_root=resolved_root,
-                    device_id=device_id,
-                    windows_device_id=report.windows_device_id,
+                    device_id=selected_serial,
+                    windows_setup=windows_setup,
+                    identity=identity,
                 )
                 if not json_output:
                     for act in and_actions:
                         console.print(f"  [green]• [Android][/green] {act}")
-            except Exception as err:
+            except (OSError, RuntimeError, ValueError, ET.ParseError) as err:
                 apply_failed = True
-                if not json_output:
-                    console.print(f"  [bold red]• [Android] Falha ao provisionar:[/bold red] {err}")
-        elif android and not report.android_connected and not json_output:
-            console.print("  [yellow]• [Android] Ignorado: Dispositivo ADB não conectado.[/yellow]")
+                apply_items.append(
+                    ValidationItem("Android", "Provisionamento", ValidationStatus.ERROR, str(err))
+                )
 
         if start and windows and not apply_failed and not start_windows_syncthing_daemon():
             apply_failed = True
-            if not json_output:
-                console.print("  [red]• [Windows] Falha ao iniciar o Syncthing.[/red]")
+            apply_items.append(
+                ValidationItem(
+                    "Windows", "Processo", ValidationStatus.ERROR, "Falha ao iniciar o Syncthing."
+                )
+            )
         needs_refresh = True
 
     if needs_refresh:
@@ -1125,8 +1188,9 @@ def syncthing_cmd(
             repo_root=resolved_root,
             check_android=android,
             check_windows=windows,
-            device_id=device_id,
+            device_id=selected_serial or device_id,
         )
+    report.items.extend(apply_items)
 
     if json_output:
         cfg_str = str(report.windows_config_path) if report.windows_config_path else None
