@@ -4,9 +4,11 @@
 .DESCRIPTION
     Executa a auditoria de conformidade das regras de sincronização, integridade do .stignore,
     presença de marcadores .stfolder, permissões Scoped Storage e Doze Mode no Android,
-    além de suportar auto-configuração do config.xml local e geração de template para o app móvel.
+    além de aplicar o config.xml local e confirmar o pareamento pela API do app móvel.
 .PARAMETER Apply
     Aplica correções automaticamente e provisiona os arquivos de configuração necessários.
+.PARAMETER Start
+    Inicia o Syncthing no Windows após a aplicação bem-sucedida ou durante a auditoria.
 .PARAMETER NoAndroid
     Ignora as verificações no dispositivo Android conectado via ADB.
 .PARAMETER NoWindows
@@ -23,6 +25,7 @@
 [CmdletBinding()]
 param (
     [switch]$Apply = $false,
+    [switch]$Start = $false,
     [switch]$NoAndroid = $false,
     [switch]$NoWindows = $false,
     [string]$DeviceId = "",
@@ -35,6 +38,10 @@ $ArgsList = @("run", "retrogame-lab", "syncthing")
 
 if ($Apply) {
     $ArgsList += "--apply"
+}
+
+if ($Start) {
+    $ArgsList += "--start"
 }
 
 if ($NoAndroid) {

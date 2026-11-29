@@ -40,6 +40,8 @@ function Show-Help {
     Write-Host "Comandos Analíticos e de Biblioteca (Python / uv):" -ForegroundColor Yellow
     Write-Host "  syncthing       Valida regras e provisiona configurações no Windows e Android"
     Write-Host "                  Ex.: .\retrogame syncthing [--apply] [--no-android]"
+    Write-Host "  ps2-card        Mostra ou aplica a configuração de cartões por jogo no PCSX2"
+    Write-Host "                  Ex.: .\retrogame ps2-card [--rom <arquivo>] [--apply]"
     Write-Host "  audit           Audita integridade de BIOS, formatos de ROMs e regras de saves"
     Write-Host "                  Ex.: .\retrogame audit [--json]"
     Write-Host "  sanitize        Higieniza nomes de ROMs e saves (remove espaços e caracteres especiais)"
