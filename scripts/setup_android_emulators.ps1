@@ -507,57 +507,76 @@ if (Test-Path $AndroidTemplatesDir) {
         }
     }
 
-    # 7.6 DuckStation e NetherSX2 (Carga de perfis nos diretórios de staging do app)
+    # 7.6 Configuração do DuckStation
     $DuckSettings = Join-Path $AndroidTemplatesDir "duckstation_settings.ini"
     if (Test-Path $DuckSettings) {
         Write-Host "Aplicando configuração: DuckStation..." -ForegroundColor Gray
         & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/com.github.stenzek.duckstation/files" 2>$null | Out-Null
         Push-AndroidConfigIfNeeded $DuckSettings "/storage/emulated/0/Android/data/com.github.stenzek.duckstation/files/settings.ini" -ForceOverwrite:$ForceTemplates
     }
-    $NetherSettings = Join-Path $AndroidTemplatesDir "nethersx2_settings.ini"
-    if (Test-Path $NetherSettings) {
-        Write-Host "Aplicando configuração: NetherSX2..." -ForegroundColor Gray
-        foreach ($Pkg in @("com.theemulatorapp.nethersx2", "xyz.nethersx2.android", "xyz.aethersx2.android")) {
-            & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/$Pkg/files" 2>$null | Out-Null
-            Push-AndroidConfigIfNeeded $NetherSettings "/storage/emulated/0/Android/data/$Pkg/files/PCSX2.ini" -ForceOverwrite:$ForceTemplates
-        }
-    }
     Write-Host "Injeção de configurações concluída." -ForegroundColor Green
 }
 
-# 8. Provisionamento e Otimização do Syncthing (nel0x/syncthing-android-gplay)
+# 8. Provisionamento e otimização do Syncthing-Fork
 Write-Host "`n--- Processando: Syncthing-Fork (Sincronização de Saves) ---" -ForegroundColor Yellow
 $SyncthingPackages = @(
+    "com.github.catfriend1.syncthingfork",
     "com.github.catfriend1.syncthingandroid",
     "com.nutomic.syncthingandroid",
     "com.nutomic.syncthingcb"
 )
 $SyncthingInstalled = Resolve-InstalledPackage -PackageCandidates $SyncthingPackages
-$SyncthingApk = Find-LocalApk -Pattern "*syncthing*.apk"
-$SyncthingDefaultFile = Join-Path $ApkCacheDir "syncthing-fork-arm64.apk"
-$SyncthingUrl = "https://github.com/nel0x/syncthing-android-gplay/releases/latest/download/app-arm64-v8a-release.apk"
+$SyncthingRelease = "v2.1.7.1"
+$SyncthingAsset = "com.github.catfriend1.syncthingfork_release_${SyncthingRelease}_arm64-v8a.apk"
+$SyncthingHash = "15e39a63424cf88892fc55f35b8c56c7bb8a39c23245770cb38d4845a42b35e2"
+$SyncthingCachePath = Join-Path $ApkCacheDir $SyncthingAsset
+$SyncthingUrl = "https://github.com/researchxxl/syncthing-android/releases/download/$SyncthingRelease/$SyncthingAsset"
+$SyncthingApk = $null
 
-if (-not $SyncthingApk -and -not $SkipDownload -and -not $SyncthingInstalled) {
-    Write-Host "Baixando Syncthing-Fork atualizado (nel0x/syncthing-android-gplay)..." -ForegroundColor Gray
-    try {
-        Invoke-WebRequest -Uri $SyncthingUrl -OutFile $SyncthingDefaultFile -MaximumRedirection 10 -UserAgent "Mozilla/5.0"
-        if ((Test-Path $SyncthingDefaultFile) -and (Get-Item $SyncthingDefaultFile).Length -ge 1024) {
-            $SyncthingApk = $SyncthingDefaultFile
+if (-not $SyncthingInstalled) {
+    if ($DeviceAbi -ne "arm64-v8a") {
+        Write-Warning "O APK do Syncthing-Fork requer arm64-v8a (detectado: $DeviceAbi)."
+    } elseif (
+        (Test-Path -LiteralPath $SyncthingCachePath -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $SyncthingCachePath -Algorithm SHA256).Hash -eq $SyncthingHash
+    ) {
+        $SyncthingApk = $SyncthingCachePath
+    } elseif (-not $SkipDownload) {
+        $SyncthingScratch = Join-Path $BaseDir "scratch"
+        New-Item -ItemType Directory -Path $SyncthingScratch -Force | Out-Null
+        $SyncthingDownload = Join-Path $SyncthingScratch "syncthing-$([guid]::NewGuid()).download"
+        Write-Host "Baixando Syncthing-Fork $SyncthingRelease (researchxxl)..." -ForegroundColor Gray
+        try {
+            Invoke-WebRequest -Uri $SyncthingUrl -OutFile $SyncthingDownload -MaximumRedirection 10
+            if ((Get-FileHash -LiteralPath $SyncthingDownload -Algorithm SHA256).Hash -ne $SyncthingHash) {
+                throw "O SHA-256 recebido difere do publicado para $SyncthingAsset."
+            }
+            Move-Item -LiteralPath $SyncthingDownload -Destination $SyncthingCachePath -Force
+            $SyncthingApk = $SyncthingCachePath
+        } catch {
+            Write-Warning "Falha ao obter o Syncthing-Fork $($SyncthingRelease): $($_.Exception.Message)"
+        } finally {
+            if (Test-Path -LiteralPath $SyncthingDownload) {
+                Remove-Item -LiteralPath $SyncthingDownload -Force
+            }
         }
-    } catch {
-        if (Test-Path $SyncthingDefaultFile) { Remove-Item $SyncthingDefaultFile -Force }
-        Write-Warning "Falha no download online do Syncthing-Fork. Forneça o APK em tools\android_apks\"
     }
 }
 
-if ($SyncthingApk -and -not $SyncthingInstalled) {
+if ($SyncthingApk) {
     Write-Host "Instalando Syncthing-Fork no dispositivo Android ($([System.IO.Path]::GetFileName($SyncthingApk)))..." -ForegroundColor Green
-    & adb @AdbArgs install -r -d -g $SyncthingApk
+    & adb @AdbArgs install -r -g $SyncthingApk
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao instalar o APK verificado do Syncthing-Fork."
+    }
     $InstalledPackagesRaw = (& adb @AdbArgs shell "pm list packages") | Out-String
     $InstalledPackages = @($InstalledPackagesRaw -split "`r?`n" | ForEach-Object {
         if ($_ -match "^package:\s*(.+)$") { $Matches[1].Trim() }
     })
-    $SyncthingInstalled = Resolve-InstalledPackage -PackageCandidates $SyncthingPackages
+    $SyncthingInstalled = Resolve-InstalledPackage -PackageCandidates @($SyncthingPackages[0])
+    if (-not $SyncthingInstalled) {
+        throw "O Android não confirmou a instalação de $($SyncthingPackages[0])."
+    }
 } elseif ($SyncthingInstalled) {
     Write-Host "Syncthing já instalado no dispositivo Android ($SyncthingInstalled)." -ForegroundColor Green
 }
@@ -569,7 +588,7 @@ if ($SyncthingInstalled) {
     $DumpResult = (& adb @AdbArgs shell "dumpsys deviceidle whitelist +$SyncthingInstalled") | Out-String
     Write-Host "Whitelist de economia de bateria aplicada com sucesso: $SyncthingInstalled" -ForegroundColor Green
 } else {
-    Write-Warning "Nenhum cliente Syncthing instalado no dispositivo. O pareamento de saves exige o Syncthing-Fork (nel0x/syncthing-android-gplay)."
+    Write-Warning "Syncthing-Fork indisponível. Para instalação offline, use o APK verificado $SyncthingAsset em tools\android_apks."
 }
 
 Write-Host "`n=== Provisionamento Android Concluído com Sucesso! ===" -ForegroundColor Green

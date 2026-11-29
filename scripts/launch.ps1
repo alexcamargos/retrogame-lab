@@ -11,7 +11,9 @@ param (
     [switch]$Windowed,
 
     [ValidateSet("auto", "igpu", "dgpu")]
-    [string]$GpuMode = "auto"
+    [string]$GpuMode = "auto",
+
+    [switch]$NewPs2Card
 )
 
 $ErrorActionPreference = "Stop"
@@ -258,8 +260,31 @@ if (-not (Test-Path $Emulator)) {
     Write-Error "Executável do emulador não encontrado: $Emulator. Execute o provisionamento ou verifique a pasta bin/."
 }
 
+$Ps2Lock = $null
 Push-Location (Split-Path $Emulator)
 try {
+    if ($Platform -eq 'ps2') {
+        $Scratch = Join-Path $BaseDir 'scratch'
+        New-Item -ItemType Directory -Path $Scratch -Force | Out-Null
+        try {
+            $Ps2Lock = [System.IO.File]::Open(
+                (Join-Path $Scratch 'pcsx2-launch.lock'), 'OpenOrCreate', 'ReadWrite', 'None'
+            )
+        } catch [System.IO.IOException] {
+            throw "Já há um lançamento de PS2 em execução ou a trava local está indisponível."
+        }
+        $EmulatorFullPath = (Resolve-Path -LiteralPath $Emulator).Path
+        $ActivePcsx2 = Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($Emulator)) `
+            -ErrorAction SilentlyContinue | Where-Object Path -EQ $EmulatorFullPath
+        if ($ActivePcsx2) {
+            throw "Feche o PCSX2 antes de preparar o cartão do jogo."
+        }
+        $CardArgs = @('ps2-card', '--path', $BaseDir, '--rom', $ResolvedRom, '--apply')
+        if ($NewPs2Card) { $CardArgs += '--new-card' }
+        & uv run --project $BaseDir --locked retrogame-lab @CardArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+
     Write-Host ">>> Executando $Platform [$ResolvedRom]..." -ForegroundColor Cyan
 
     # Encapsula argumentos que contêm espaços para evitar fragmentação no Start-Process
@@ -281,5 +306,6 @@ try {
     }
 }
 finally {
+    if ($Ps2Lock) { $Ps2Lock.Dispose() }
     Pop-Location
 }
