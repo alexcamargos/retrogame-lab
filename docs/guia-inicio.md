@@ -231,7 +231,7 @@ O **Syncthing** garante a troca de saves e o envio de jogos na rede local Wi-Fi 
 
 ### 5.1 Inicializacao dos Servicos
 * **No Windows:** Abra o menu Iniciar, inicie o aplicativo **Syncthing** (ou abra no navegador o endereco `http://127.0.0.1:8384`).
-* **No Android:** Abra o aplicativo **Syncthing-Fork** ([nel0x/syncthing-android-gplay](https://github.com/nel0x/syncthing-android-gplay)). Conceda todas as permissões de armazenamento solicitadas (`MANAGE_EXTERNAL_STORAGE`).
+* **No Android:** Abra o **Syncthing-Fork** e conceda acesso a todos os arquivos (`MANAGE_EXTERNAL_STORAGE`). Para uma instalação nova, use o [canal mantido do Syncthing-Fork](https://github.com/researchxxl/syncthing-android/releases).
 
 ### 5.2 Pareamento dos Dois Aparelhos
 1. No painel web do Windows (`http://127.0.0.1:8384`), clique em **Acoes** $\rightarrow$ **Mostrar ID**.
@@ -241,7 +241,9 @@ O **Syncthing** garante a troca de saves e o envio de jogos na rede local Wi-Fi 
 
 ### 5.3 Configuracao das 3 Pastas Compartilhadas
 
-Configure exatamente as tres pastas abaixo para manter o isolamento e evitar perda de dados:
+Configure as três pastas conforme os tipos abaixo. Em uma instalação existente,
+pause o dispositivo remoto antes de editar os compartilhamentos. Mantenha os
+IDs e caminhos já cadastrados.
 
 #### Pasta 1: `retrogames-saves` (A mais importante - Bidirecional)
 * **Rotulo / ID da Pasta:** `retrogames-saves`
@@ -270,6 +272,46 @@ Configure exatamente as tres pastas abaixo para manter o isolamento e evitar per
 * **Tipo de Pasta no Android:** **Apenas Recebimento (Receive Only)**
 * **Versionamento:** Desativado.
 
+Em ROMs e BIOS, coloque os padrões abaixo no início do `.stignore` de cada pasta,
+no Windows e no Android, mantendo as regras locais. Se houver uma diretiva
+`#escape=`, ela fica antes dos padrões. O Syncthing lê os filtros em cada aparelho.
+
+```text
+(?i)/ps3
+(?i)/xbox360
+(?i)/switch
+```
+
+No Syncthing-Fork, abra ROMs e BIOS, escolha **Somente receber** em **Tipo de pasta**
+e salve. Confira **Enviar e receber** em saves. Retome o pareamento depois de verificar
+os três tipos e os filtros nas duas pontas.
+
+### 5.4 Aplicação pelo CLI
+
+Encerre o Syncthing no Windows e deixe o Syncthing-Fork em execução no Android.
+Na interface web do **Android**, abra **Ações → Configurações → GUI** e copie
+a chave da API. O CLI consulta a interface do aparelho na porta padrão `8384`
+pelo ADB e verifica o ID antes de alterar os compartilhamentos. Se o Windows
+ainda estiver sem configuração, o CLI gera a identidade local pelo binário do
+Syncthing. Depois instala os filtros e confirma o cadastro das três pastas no
+Android pela API.
+
+```powershell
+adb devices
+$env:RETROGAME_SYNCTHING_ANDROID_API_KEY = Read-Host -MaskInput 'Chave da API do Android'
+try {
+    .\retrogame syncthing --apply --device-id 'SERIAL_ADB'
+} finally {
+    Remove-Item Env:RETROGAME_SYNCTHING_ANDROID_API_KEY
+}
+```
+
+Substitua `SERIAL_ADB` pelo serial listado pelo `adb devices`. Com um único
+aparelho autorizado, `--device-id` é opcional. Use `--apply --no-android` para
+ajustar só o Windows. Use `--apply --no-windows` para instalar apenas os filtros
+e as permissões no Android. O `config.zip` do Syncthing-Fork serve para restaurar
+ou migrar uma configuração exportada pelo app.
+
 ---
 
 ## 6. Etapa 5: Calibracao dos Emuladores no Android
@@ -288,14 +330,36 @@ Para que os emuladores leiam os mesmos arquivos sincronizados pelo Syncthing, co
    * Diretorio de Salvamento: `/storage/emulated/0/RetroGames/saves/ps1/`.
    * Tipo do Slot 1: **Cartao separado por titulo (Separate card per title)**. *(Obrigatorio para compatibilidade com o template do PC)*.
 
-### 6.2 NetherSX2 / AetherSX2 (PlayStation 2)
-1. Abra o NetherSX2.
-2. Na inicializacao ou nas configuracoes:
-   * BIOS: aponte para `/storage/emulated/0/RetroGames/bios/ps2/scph39001.bin`.
-   * Diretorio de Jogos: adicione a pasta `/storage/emulated/0/RetroGames/roms/ps2/`.
-3. Em **Memory Cards**:
-   * Mapeie o diretorio para `/storage/emulated/0/RetroGames/saves/ps2/`.
-   * Utilize **Cartao individual por jogo** ou **Memory Card em pasta**.
+### 6.2 Cartões de PlayStation 2 no PCSX2 e NetherSX2
+
+No Windows, abra o PCSX2 portátil, atualize a lista de jogos e feche o emulador.
+O lançador usa o serial e o CRC dessa lista para montar o cartão do título.
+Use `-NewPs2Card` no primeiro lançamento de um título sem cartão. Se o jogo
+já tinha um cartão e o arquivo sumiu, recupere-o do backup ou da outra ponta
+antes de lançar.
+
+```powershell
+.\retrogame ps2-card
+.\retrogame ps2-card --apply
+.\retrogame launch -Platform ps2 -RomPath 'data\roms\ps2\jogo.chd' -NewPs2Card
+```
+
+O comando `ps2-card` mostra a prévia da migração. Com `--apply`, ele guarda os
+INIs alterados em `scratch/`. Cada cartão novo fica em `data/saves/ps2/`.
+
+No NetherSX2, importe a BIOS e adicione `RetroGames/roms/ps2/` à lista de jogos.
+Em **Configurações do aplicativo → Memory Cards → Importar Memory Card**,
+importe o `.ps2`. Nas propriedades do jogo, atribua esse cartão ao slot 1
+e desative o slot 2 se o jogo usa apenas um cartão.
+A versão `v2.2n-3668` usa a cópia privada em
+`Android/data/xyz.aethersx2.android/files/memcards/`. A pasta
+`RetroGames/saves/ps2/` serve de destino intermediário para a transferência.
+
+Para voltar ao PC, saia do jogo no NetherSX2 e obtenha o `.ps2` do título
+pela exportação de dados do app ou via `adb pull` da pasta privada indicada
+acima. Com os emuladores fechados, faça backup do cartão de destino e atualize
+a cópia compartilhada. No caminho inverso, aguarde a transferência para
+`RetroGames/saves/ps2/` e atualize a cópia do cartão usada pelo NetherSX2.
 
 ### 6.3 RetroArch (SNES / 2D)
 
@@ -337,8 +401,6 @@ Para alternar entre jogar no computador e no dispositivo movel de forma segura e
 2. **Encerre o emulador no aparelho de origem:** Emuladores mantem arquivos abertos em buffers de memoria RAM enquanto estao em execucao. Apenas ao fechar a aplicacao os dados sao descarregados fisicamente para o arquivo de disco.
 3. **Confirme a sincronizacao:** Com ambos os aparelhos conectados, aguarde o Syncthing indicar que as pastas estao atualizadas nos dois dispositivos. O tempo varia conforme a rede e o estado do aplicativo.
 4. **Abra o emulador no aparelho de destino:** Ao iniciar a sessao no outro aparelho, seu progresso estara perfeitamente atualizado.
-
-Antes de executar `syncthing --apply` no Windows, encerre o Syncthing. A configuracao e alterada com o daemon parado para evitar sobrescrever mudancas em memoria; reinicie-o depois, ou use `--apply --start` com o daemon parado. Apenas o Android selecionado e vinculado automaticamente.
 
 O comando `sanitize` preserva saves nativos, arquivos de historico e conjuntos CUE/GDI/BIN. Leia os avisos de colisao e de saves associados antes de alterar nomes. Para imagens ISO, `convert-chd` exige a opcao explicita `--media-type cd` ou `--media-type dvd`; o script PowerShell usa `-MediaType cd` ou `-MediaType dvd`.
 

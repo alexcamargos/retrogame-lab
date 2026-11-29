@@ -330,59 +330,24 @@ if (Test-Path $AndroidTemplatesDir) {
         & adb @AdbArgs push $FlycastCfg "/storage/emulated/0/Android/data/com.flyinghead.flycast/files/emu.cfg" 2>$null | Out-Null
     }
 
-    # 7.6 DuckStation e NetherSX2 (Carga de perfis nos diretórios de staging do app)
+    # 7.6 Configuração do DuckStation
     $DuckSettings = Join-Path $AndroidTemplatesDir "duckstation_settings.ini"
     if (Test-Path $DuckSettings) {
         & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/com.github.stenzek.duckstation/files" 2>$null | Out-Null
         & adb @AdbArgs push $DuckSettings "/storage/emulated/0/Android/data/com.github.stenzek.duckstation/files/settings.ini" 2>$null | Out-Null
     }
-    $NetherSettings = Join-Path $AndroidTemplatesDir "nethersx2_settings.ini"
-    if (Test-Path $NetherSettings) {
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/xyz.nethersx2.android/files /storage/emulated/0/Android/data/xyz.aethersx2.android/files" 2>$null | Out-Null
-        & adb @AdbArgs push $NetherSettings "/storage/emulated/0/Android/data/xyz.nethersx2.android/files/PCSX2.ini" 2>$null | Out-Null
-        & adb @AdbArgs push $NetherSettings "/storage/emulated/0/Android/data/xyz.aethersx2.android/files/PCSX2.ini" 2>$null | Out-Null
-    }
     Write-Host "Injeção de configurações concluída." -ForegroundColor Green
 }
 
-# 8. Provisionamento e Otimização do Syncthing (nel0x/syncthing-android-gplay)
-Write-Host "`n--- Processando: Syncthing-Fork (Sincronização de Saves) ---" -ForegroundColor Yellow
-$SyncthingPackages = @(
-    "com.github.catfriend1.syncthingandroid",
-    "com.nutomic.syncthingandroid",
-    "com.nutomic.syncthingcb"
-)
-$SyncthingInstalled = Resolve-InstalledPackage -PackageCandidates $SyncthingPackages
-$SyncthingApk = Find-LocalApk -Pattern "*syncthing*.apk"
-$SyncthingDefaultFile = Join-Path $ApkCacheDir "syncthing-fork-arm64.apk"
-$SyncthingUrl = "https://github.com/nel0x/syncthing-android-gplay/releases/latest/download/app-arm64-v8a-release.apk"
-
-if (-not $SyncthingApk -and -not $SkipDownload -and -not $SyncthingInstalled) {
-    Write-Host "Baixando Syncthing-Fork atualizado (nel0x/syncthing-android-gplay)..." -ForegroundColor Gray
-    try {
-        Invoke-WebRequest -Uri $SyncthingUrl -OutFile $SyncthingDefaultFile -MaximumRedirection 10 -UserAgent "Mozilla/5.0"
-        if ((Test-Path $SyncthingDefaultFile) -and (Get-Item $SyncthingDefaultFile).Length -ge 1024) {
-            $SyncthingApk = $SyncthingDefaultFile
-        }
-    } catch {
-        if (Test-Path $SyncthingDefaultFile) { Remove-Item $SyncthingDefaultFile -Force }
-        Write-Warning "Falha no download online do Syncthing-Fork. Forneça o APK em tools\android_apks\"
-    }
-}
-
-if ($SyncthingApk -and -not $SyncthingInstalled) {
-    Write-Host "Instalando Syncthing-Fork no dispositivo Android ($([System.IO.Path]::GetFileName($SyncthingApk)))..." -ForegroundColor Green
-    & adb @AdbArgs install -r -d -g $SyncthingApk
-}
-
-if ($SyncthingInstalled) {
-    Write-Host "Concedendo permissão MANAGE_EXTERNAL_STORAGE para $SyncthingInstalled..." -ForegroundColor Gray
-    & adb @AdbArgs shell "appops set $SyncthingInstalled MANAGE_EXTERNAL_STORAGE allow" 2>$null
-    Write-Host "Inserindo Syncthing na whitelist de economia de bateria (Doze Mode)..." -ForegroundColor Gray
-    $DumpResult = (& adb @AdbArgs shell "dumpsys deviceidle whitelist +$SyncthingInstalled") | Out-String
-    Write-Host "Whitelist de economia de bateria aplicada com sucesso: $SyncthingInstalled" -ForegroundColor Green
-}
 ```
+
+O [script de provisionamento](../scripts/setup_android_emulators.ps1) instala o APK
+ARM64 do [Syncthing-Fork](https://github.com/researchxxl/syncthing-android/releases)
+e confere o SHA-256 publicado antes de chamar o ADB. Para instalação com
+`-SkipDownload`, coloque o APK oficial da versão indicada no script em
+`tools/android_apks/` com o nome publicado. Clientes legados já instalados
+continuam reconhecidos. A troca de pacote em um aparelho pareado requer a
+migração da configuração pelo app.
 
 ---
 
@@ -393,9 +358,9 @@ if ($SyncthingInstalled) {
 
 1. **Inicialização do Syncthing:**
    * **No Windows:** Instale via Winget (`winget install Syncthing.Syncthing`) e inicie o serviço. Acesse `http://127.0.0.1:8384`.
-   * **No Android:** Utilize exclusivamente o **Syncthing-Fork** ([nel0x/syncthing-android-gplay](https://github.com/nel0x/syncthing-android-gplay)), disponível via Play Store ou provisionado via `.\retrogame android`. Conceda permissão de *Acesso a todos os arquivos* (`MANAGE_EXTERNAL_STORAGE`).
+   * **No Android:** Abra o **Syncthing-Fork** instalado por `.\retrogame android` e conceda a permissão de acesso a todos os arquivos (`MANAGE_EXTERNAL_STORAGE`).
 2. **Pareamento de Dispositivos:**
-   * Adicione o ID do dispositivo de cada ponta no painel do outro.
+   * Use o [pareamento autenticado pelo CLI](guia-inicio.md#54-aplicação-pelo-cli) ou cadastre o ID de cada dispositivo no painel do outro.
    * Ative a opção **Local Discovery (LAN)** para garantir que as transferências ocorram em rede local de alta velocidade sem passar por relays de internet.
 3. **Mapeamento de Pastas:**
    * `retrogames-saves`: Mapeia `data\saves\` (Windows) $\leftrightarrow$ `/storage/emulated/0/RetroGames/saves/` (Android) no modo **Send & Receive**.
@@ -417,7 +382,8 @@ if ($SyncthingInstalled) {
      * **PPSSPP:** Já inicializa com MemoryStick e `SAVEDATA` apontando para `RetroGames/saves/psp/` e diretório de ROMs em `RetroGames/roms/psp/`.
      * **Dolphin:** Após aplicar o perfil inicial, abra o aplicativo e adicione `RetroGames/roms/gc/` e `RetroGames/roms/wii/` pelo seletor do Android, concedendo acesso. Ajuste o backend gráfico conforme o dispositivo, se necessário.
      * **Flycast:** Já inicializa com VMU em `RetroGames/saves/dc/`, BIOS em `RetroGames/bios/dc/` e ROMs em `RetroGames/roms/dc/`.
-     * **DuckStation e NetherSX2:** O script disponibiliza os perfis padronizados em `/storage/emulated/0/RetroGames/config/`. Caso o Storage Access Framework (SAF) do Android exija permissão de escaneamento visual no primeiro boot, utilize a opção *Import Settings* apontando para o arquivo correspondente na pasta `config/` ou selecione os diretórios indicados.
+     * **DuckStation:** O script disponibiliza o perfil em `RetroGames/config/`. Se o Android pedir acesso aos arquivos, selecione o diretório pelo app.
+     * **NetherSX2:** Importe o cartão `.ps2` e vincule-o ao jogo no app. Use a pasta compartilhada para transferir o arquivo do título após o fechamento do emulador. [Procedimento de cartões de PS2](guia-inicio.md#62-cartões-de-playstation-2-no-pcsx2-e-nethersx2)
 
 > [!IMPORTANT]
 > **Delimitação de Segurança Android sem Root (RetroArch e Núcleos Libretro):**  
