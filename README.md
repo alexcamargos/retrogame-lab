@@ -179,7 +179,9 @@ Inicia o emulador com detecção de GPU e isolamento do diretório de trabalho (
 
 Valida o status do serviço no Windows e no Android via ADB, audita a consistência das 3 pastas obrigatórias (`retrogames-saves`, `retrogames-bios`, `retrogames-roms`), confere regras de exclusão do `.stignore` (barrando savestates `.state*`, `.ppst`, `.p2s`) e aplica configurações automaticamente:
 
-Para aplicar a configuração do Windows, encerre o Syncthing antes. O comando preserva exclusões personalizadas e vincula somente o Android selecionado.
+Encerre o Syncthing no Windows antes de aplicar a configuração. Para vincular um
+Android, siga o procedimento para fornecer a chave da API do aparelho selecionado.
+[Aplicação pelo CLI](docs/guia-inicio.md#54-aplicação-pelo-cli)
 
 ```powershell
 # Auditoria de conectividade e consistência do Syncthing (Windows + Android)
@@ -188,8 +190,8 @@ Para aplicar a configuração do Windows, encerre o Syncthing antes. O comando p
 # Auditoria iniciando o serviço em segundo plano no Windows se estiver parado
 .\retrogame syncthing --start
 
-# Aplicação automática de configurações de pastas e pareamento
-.\retrogame syncthing --apply
+# Ajuste local das pastas no Windows
+.\retrogame syncthing --apply --no-android
 
 # Saída estruturada em JSON (ideal para agentes e automações)
 .\retrogame syncthing --json
