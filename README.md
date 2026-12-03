@@ -49,7 +49,7 @@ A documentação detalhada de engenharia e decisões operacionais está estrutur
 | **`ps2`** | Sony PlayStation 2 | `.chd` | `.chd`, `.iso` | Cartão individual por jogo (`.ps2`) | PCSX2 (Qt v2.0+) | Windows + Android |
 | **`psp`** | Sony PlayStation Portable | `.cso` | `.cso`, `.chd`, `.iso` | Pastas nativas `SAVEDATA` | PPSSPP Standalone | Windows + Android |
 | **`gc`** | Nintendo GameCube | `.rvz` | `.rvz` | Cartões GCI / Pastas de Região em `gc/` | Dolphin | Windows + Android |
-| **`dc`** | Sega Dreamcast | `.chd` | `.chd` | Arquivo de VMU padrão (`vms0.bin`) | Flycast | Windows + Android |
+| **`dc`** | Sega Dreamcast | `.chd` | `.chd` | Arquivo de VMU padrão (`vmu_save_A1.bin`) | Flycast | Windows + Android |
 | **`wii`** | Nintendo Wii | `.rvz` | `.rvz` | Pastas e dados nativos Dolphin em `wii/` | Dolphin | Windows + Android |
 | **`n64`** | Nintendo 64 | `.z64` | `.z64`, `.n64`, `.v64`, `.zip` | Saves `.sra`/`.fla`/`.eep`/`.mpk` por ROM | RetroArch (`mupen64plus-next`) | Windows + Android |
 | **`ps3`** | Sony PlayStation 3 | `.iso` | `.iso`, `.pkg` | Pastas nativas `dev_hdd0/home/.../savedata` | RPCS3 | Windows 11 (Desktop) |
@@ -96,7 +96,7 @@ Valida a presença de firmwares de BIOS, integridade de hashes SHA-256, formatos
 
 ### 3. Higienização e Padronização de Nomenclatura (Sem Espaços)
 
-Audita e padroniza arquivos para que não contenham espaços (convertidos para `_`) nem caracteres especiais (`'"~^!?\:;*<>|#`), garantindo conformidade com Android Scoped Storage e sistemas de arquivos FAT32/exFAT.
+Audita e padroniza ROMs para que não contenham espaços (convertidos para `_`), letras maiúsculas nem caracteres especiais (`'"~^!?\:;*<>|#`), preservando saves nativos e mídias compostas (`.cue`/`.gdi`/`.bin`).
 
 ```powershell
 # Simulação prévia das alterações necessárias (Dry Run)
@@ -216,7 +216,7 @@ Compacta imagens de disco para `.chd` e verifica a saída. Descritores `.cue` e 
 
 ### 8. Provisionamento do Dispositivo Android via ADB
 
-Valida a conexão ADB, detecta a ABI do aparelho (assegurando compatibilidade ARM64), cria a árvore de diretórios `/storage/emulated/0/RetroGames/`, injeta as regras anti-conflito do `.stignore`, concede permissões de Scoped Storage (`MANAGE_EXTERNAL_STORAGE`) aos emuladores, adiciona o Syncthing à whitelist contra suspensão em segundo plano (Doze Mode) e configura automaticamente RetroArch, PPSSPP, Dolphin e Flycast com playlist oficial de Super Nintendo.
+Valida a conexão ADB, detecta a ABI do aparelho (assegurando compatibilidade ARM64), cria a árvore de diretórios `/storage/emulated/0/RetroGames/`, injeta os filtros `.stignore` (`saves/`, `roms/` e `bios/`), concede permissões de Scoped Storage (`MANAGE_EXTERNAL_STORAGE`) aos emuladores, adiciona o Syncthing à whitelist contra suspensão em segundo plano (Doze Mode) e configura automaticamente RetroArch (com playlists de SNES e N64 e override `Mupen64Plus-Next.cfg`), PPSSPP, Dolphin, DuckStation e Flycast.
 
 ```powershell
 # Provisionamento completo do Android conectado via USB
@@ -266,7 +266,7 @@ retrogame-lab/
 │   ├── dolphin/                    # GameCube / Wii (portable.txt ativo)
 │   ├── duckstation/                # PS1 (portable.txt e settings.ini)
 │   ├── pcsx2/                      # PS2 (portable.txt e inis/PCSX2.ini)
-│   ├── ppsspp/                     # PSP (memstick/ linkado a data/saves/psp/SAVEDATA via junção)
+│   ├── ppsspp/                     # PSP (memstick/ linkado a data/saves/psp/PSP/SAVEDATA via junção)
 │   ├── retroarch/                  # SNES / N64 / 2D (retroarch.cfg portátil)
 │   ├── flycast/                    # Dreamcast
 │   ├── rpcs3/                      # PS3 (Windows-only, portable.txt ativo)
@@ -289,6 +289,7 @@ retrogame-lab/
 │   ├── convert_chd.ps1             # Conversor inteligente CD vs DVD com higienização de saída
 │   ├── setup_android_emulators.ps1 # Provisionamento de pastas, permissões, APKs e configs via ADB
 │   ├── manage_syncthing.ps1        # Validação, auditoria e provisionamento do Syncthing
+│   ├── sanitize.ps1                # Wrapper de higienização de nomenclatura de ROMs
 │   ├── fetch_roms.ps1              # Orquestrador interativo de busca e ingestão de acervos
 │   └── audit_library.ps1           # Wrapper de auditoria com saída em console ou JSON
 ├── src/
@@ -296,17 +297,18 @@ retrogame-lab/
 │       ├── __init__.py             # Metadados e versão da aplicação
 │       ├── config.py               # Resolução canônica de caminhos e catálogo de plataformas
 │       ├── auditor.py              # Auditoria de hashes SHA-256, extensões e regras de saves
-│       ├── sanitizer.py            # Sanitização de nomenclatura (sem espaços e sem especiais)
+│       ├── sanitizer.py            # Sanitização de nomenclatura de ROMs (sem espaços e sem especiais)
 │       ├── ingestion.py            # Pipeline de validação e importação segura de ROMs
+│       ├── ps2_cards.py            # Provisionamento de cartões individuais por jogo no PCSX2
 │       ├── fetcher.py              # Cliente de busca, download e extração de acervos digitais
 │       ├── syncthing.py            # Auditoria e provisionamento automatizado do Syncthing
 │       └── cli.py                  # CLI Typer com rich tables e despacho para scripts
 ├── templates/                      # Templates pré-configurados injetados no bootstrap
 │   ├── android/                    # Perfis otimizados para injeção via ADB
-│   ├── config/                     # Configurações de DuckStation, PCSX2, Dolphin e RetroArch
+│   ├── config/                     # Configurações de DuckStation, PCSX2, Dolphin, Flycast e RetroArch
 │   ├── controllers/                # Perfis para 8BitDo Ultimate, DualSense e XInput
 │   └── es-de/                      # Configurações de rotas portáteis para o ES-DE
-├── tests/                          # Bateria de 121 testes unitários com pytest e pytest-mock
+├── tests/                          # Suíte automatizada de testes com pytest e pytest-mock
 ├── tools/                          # Utilitários portáteis e cache de instaladores
 │   └── android_apks/               # Cache local de APKs para o Android (.gitkeep)
 ├── AGENTS.md                       # Diretrizes, padrões e governança para agentes de IA

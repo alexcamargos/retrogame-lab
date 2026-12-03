@@ -106,7 +106,7 @@ A perda de saves por colisão de sincronização é o problema mais crítico de 
      * **GameCube (Dolphin):** Modo GCI individual / Pastas de Região em `data/saves/gc/`.
      * **Wii (Dolphin):** Pastas de títulos e saves nativos em `data/saves/wii/`.
      * **Nintendo 64 (RetroArch):** Arquivos `.sra`/`.fla`/`.eep`/`.mpk` em `data/saves/n64/`.
-     * **Dreamcast (Flycast):** VMU padrão (`data/saves/dc/vms0.bin`).
+     * **Dreamcast (Flycast):** VMU padrão (`data/saves/dc/vmu_save_A1.bin`).
 3. **Protocolo de Encerramento e Flush de Disco:**
    * Emuladores mantêm dados de save em buffer de RAM enquanto estão abertos. Instrua o usuário ou automações a **fechar o emulador** antes de alternar de dispositivo.
    * Aguardar o gatilho inotify/file-watcher do Syncthing (2 a 5 segundos na LAN) antes de iniciar a sessão no outro aparelho.
@@ -125,7 +125,7 @@ A perda de saves por colisão de sincronização é o problema mais crítico de 
    * **Camada de Ingestão (`uv run retrogame-lab import-rom`):** Toda inclusão de novos títulos deve ser processada através do pipeline em `src/retrogame_lab/ingestion.py`, garantindo validação de formatos autorizados para a plataforma e higienização automática do nome (convertendo para minúsculas e sem espaços) antes de gravar em `data/roms/<plataforma>/`.
    * **Camada Pré-Voo no Lançador (`scripts/launch.ps1`):** O script lançador atua como barreira secundária (*fail-safe*). Caso uma ROM tenha sido depositada manualmente na pasta contendo letras maiúsculas, espaços ou caracteres proibidos, o lançador detecta a anomalia via regex / verificação de caixa e realiza a auto-higienização física no disco antes de invocar o emulador.
 3. **Higienização em Massa da Biblioteca:**
-   * Agentes e operadores dispõem do comando `uv run retrogame-lab sanitize [--apply]` ou do script `scripts/sanitize.ps1 [-Apply]` para auditar e normalizar toda a árvore de arquivos de ROMs e saves de forma idempotente.
+   * Agentes e operadores dispõem do comando `uv run retrogame-lab sanitize [--apply]` ou do script `scripts/sanitize.ps1 [-Apply]` para auditar e normalizar a árvore de ROMs de forma idempotente (preservando saves nativos, arquivos ocultos e mídias compostas `.cue`/`.gdi`/`.bin`).
 
 ---
 
@@ -136,7 +136,7 @@ Ao escrever scripts ou executar comandos de inicialização de emuladores no Win
 ### 5.1 Perfilamento Dinâmico de GPU (dGPU vs iGPU)
 * Agentes **nunca devem assumir um modelo estático de GPU** (como RTX 4050).
 * O script deve inspecionar dinamicamente se há uma GPU dedicada (NVIDIA, AMD Radeon ou Intel Arc) presente via `Win32_VideoController`.
-* Caso identificada uma dGPU em sistema híbrido (notebook ou desktop com iGPU), registrar a preferência de alto desempenho:
+* Caso identificada uma dGPU em sistema híbrido (notebook ou desktop com iGPU), registrar a preferência de alto desempenho (`GpuPreference=2;`). Quando `-GpuMode igpu` for solicitado explicitamente, registrar `GpuPreference=1;` para reverter preferências anteriores:
   ```powershell
   $RegPath = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
   if (-not (Test-Path $RegPath)) { New-Item -Path $RegPath -Force | Out-Null }
@@ -144,15 +144,8 @@ Ao escrever scripts ou executar comandos de inicialização de emuladores no Win
   ```
 * Em sistemas operando exclusivamente com iGPU, o orquestrador deve calibrar resoluções e shaders para perfis leves (1x a 2x nativo).
 
-### 5.2 Afinidade Dinâmica de CPU para Topologias Heterogêneas
-* Para emuladores com demanda intensiva de IPC e temporização (PCSX2, Dolphin), o agente deve inspecionar se a CPU possui arquitetura heterogênea (ex.: Intel 12ª Gen+ P-Cores e E-Cores).
-* Somente em CPUs híbridas deve-se vincular o processo aos **Performance-cores (P-cores 0 a 7)**. Em arquiteturas homogêneas (AMD Ryzen ou Intel clássico), o escalonamento deve permanecer livre:
-  ```powershell
-  $Process = Start-Process -FilePath $EmulatorExe -ArgumentList $ArgList -PassThru
-  if ($IsHybridCpu) {
-      $Process.ProcessorAffinity = [IntPtr]0x00FF
-  }
-  ```
+### 5.2 Escalonamento de CPU
+* Sem identificação confiável de topologia híbrida (P-Cores vs. E-Cores) via API do sistema, o lançador **não** deve aplicar máscaras estáticas de afinidade (`ProcessorAffinity`), deixando o escalonamento sob controle do sistema operacional Windows 11.
 
 ### 5.3 Isolamento do Diretório de Trabalho (*Working Directory Isolation*)
 * Sempre encapsular a chamada dos emuladores com `Push-Location (Split-Path $EmulatorExe)` e `Pop-Location`.
