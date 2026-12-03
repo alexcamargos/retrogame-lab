@@ -76,7 +76,7 @@ SUPPORTED_PLATFORMS: dict[str, PlatformInfo] = {
         canonical_format=".chd",
         accepted_extensions=(".chd",),
         prohibited_extensions=(".cdi", ".gdi", ".cue", ".bin"),
-        save_format_desc="Arquivo de VMU padrão (vms0.bin)",
+        save_format_desc="Arquivo de VMU padrão (vmu_save_A1.bin)",
         emulator_name="Flycast",
         windows_only=False,
     ),

@@ -26,11 +26,6 @@ def test_find_repo_root_success(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture com a raiz do repositório mockado.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     sub_dir = mock_repo_root / "data" / "roms" / "ps1"
     detected = find_repo_root(sub_dir)
@@ -43,11 +38,6 @@ def test_find_repo_root_failure(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário vazio.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     isolated_dir = tmp_path / "isolated"
     isolated_dir.mkdir()
@@ -62,11 +52,6 @@ def test_get_directory_paths(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture com a raiz do repositório mockado.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     assert get_data_dir(mock_repo_root) == mock_repo_root / "data"
     assert get_bios_dir(mock_repo_root) == mock_repo_root / "data" / "bios"
@@ -77,17 +62,7 @@ def test_get_directory_paths(mock_repo_root: Path) -> None:
 
 
 def test_supported_platforms_metadata() -> None:
-    """Verifica se todas as plataformas homologadas estão configuradas e íntegras.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica se todas as plataformas homologadas estão configuradas e íntegras."""
     expected_order = [
         "snes",
         "ps1",
