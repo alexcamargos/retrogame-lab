@@ -54,6 +54,9 @@ O arquivo de ignore deve ser posicionado em `data\saves\.stignore` no Windows e 
 *.state*
 *.s[0-9][0-9]
 *.nvram.bak
+*.ppst*
+*.p2s*
+PPSSPP_STATE/
 
 // 2. Proibir Arquivos de Lock e Temporários Ativos
 *.tmp*
@@ -74,6 +77,16 @@ xbox360/
 switch/
 ```
 
+Em `data\roms\.stignore` e `data\bios\.stignore` (e nos diretórios correspondentes do Android), mantenha o isolamento das plataformas exclusivas de desktop e dos recibos locais de conversão CHD:
+
+```text
+// Plataformas exclusivas do desktop e recibos locais de conversao
+(?i)/ps3
+(?i)/xbox360
+(?i)/switch
+*.retrogame.json
+```
+
 ---
 
 ## 3. Matriz de Compatibilidade e Formatos de Cartão de Memória
@@ -85,10 +98,10 @@ Para evitar perdas por concorrência (quando dois aparelhos alteram o mesmo arqu
 | **SNES** | RetroArch (`snes9x`) | RetroArch (`snes9x`) | `.srm` individual por ROM | `snes/` |
 | **PS1** | DuckStation (Qt) | DuckStation Android | **Title-specific Card** (`<Title>_<ID>.mcd`) | `ps1/` |
 | **PS2** | PCSX2 (Qt v2.0+) | NetherSX2 (ARM64) | **Title-specific Card** (`<Title>_<ID>.ps2`) | `ps2/` |
-| **PSP** | PPSSPP Windows | PPSSPP Android | Pastas `SAVEDATA` nativas | `psp/SAVEDATA/` |
-| **GameCube** | Dolphin | Dolphin Android | Pastas de Região (USA, EUR, JAP) e GCI individuais | `gc/` |
-| **Dreamcast** | Flycast | Flycast Android | Arquivo VMU padrão (`vms0.bin`) | `dc/` |
-| **Nintendo Wii** | Dolphin | Dolphin Android | Pastas de títulos e saves nativos do Dolphin | `wii/` |
+| **PSP** | PPSSPP Windows | PPSSPP Android | Pastas `SAVEDATA` nativas (selecione o Memory Stick no app Android) | `psp/PSP/SAVEDATA/` |
+| **GameCube** | Dolphin | Dolphin Android | Pastas de Região e GCI individuais (transferência/importação no Scoped Storage) | `gc/` |
+| **Dreamcast** | Flycast | Flycast Android | Arquivo VMU padrão (`vmu_save_A1.bin`) | `dc/` |
+| **Nintendo Wii** | Dolphin | Dolphin Android | Pastas de títulos e saves nativos (transferência/importação no Scoped Storage) | `wii/` |
 | **Nintendo 64** | RetroArch (`mupen64plus-next`) | RetroArch (`mupen64plus-next`) | Arquivos `.sra`/`.fla`/`.eep`/`.mpk`/`.srm` por jogo | `n64/` |
 
 > [!NOTE]
@@ -103,251 +116,17 @@ Para evitar perdas por concorrência (quando dois aparelhos alteram o mesmo arqu
 
 ## 4. Script de Provisionamento de Emuladores para Android (`setup_android_emulators.ps1`)
 
-Este script em PowerShell utiliza o **Android Debug Bridge (ADB)** para:
+O [script executável](../scripts/setup_android_emulators.ps1) utiliza o **Android Debug Bridge (ADB)** como fonte única de verdade para:
 
-1. Validar a conexão ADB, selecionando automaticamente o dispositivo alvo mesmo com múltiplos aparelhos conectados.
-2. Criar a estrutura hierárquica completa em `/storage/emulated/0/RetroGames/`.
-3. Conceder permissão especial **`MANAGE_EXTERNAL_STORAGE`** (Scoped Storage do Android 11+).
-4. Configurar whitelist de economia de bateria para o Syncthing (`dumpsys deviceidle`).
-5. Baixar e instalar automaticamente os APKs ARM64 compatíveis (com fallback para cache offline).
-6. Injetar o arquivo `.stignore` no diretório de saves do Android.
-7. Disponibilizar perfis e aplicar configurações compatíveis; na primeira execução, o Dolphin cria sua configuração antes da aplicação do perfil inicial. O usuário seleciona as pastas no aplicativo. Gerar dinamicamente a playlist oficial de Super Nintendo pré-vinculada ao Snes9x.
+1. Validar a conexão ADB, exigindo `-DeviceId <serial>` quando houver múltiplos dispositivos autorizados conectados.
+2. Criar a estrutura hierárquica completa em `/storage/emulated/0/RetroGames/` (`bios/`, `roms/`, `saves/` com `.stfolder`, `config/`, `states/`), incluindo `wii` e `n64`.
+3. Injetar `.stignore` em LF puro nas três pastas sincronizadas (`saves/`, `roms/` e `bios/`), preservando arquivos existentes.
+4. Conceder permissão especial **`MANAGE_EXTERNAL_STORAGE`** (Scoped Storage do Android 11+) aos emuladores e ao Syncthing.
+5. Baixar e instalar os APKs ARM64 compatíveis (com fallback offline em `tools/android_apks/`), verificando código de retorno do ADB e SHA-256 publicado do [Syncthing-Fork](https://github.com/researchxxl/syncthing-android/releases).
+6. Configurar whitelist de economia de bateria para o Syncthing (`dumpsys deviceidle`).
+7. Espelhar `templates/android/` em `/storage/emulated/0/RetroGames/config/`, aplicar perfis ao pacote detectado (RetroArch `com.retroarch.aarch64`/`com.retroarch`, PPSSPP `org.ppsspp.ppsspp`/`org.ppsspp.ppssppgold`, Flycast com validação de acesso direto ao armazenamento, DuckStation), injetar o override `Mupen64Plus-Next.cfg`, gerar playlists de SNES e N64 e aplicar o perfil inicial do Dolphin somente na primeira execução preservando instalações existentes.
 
-Salvo em `scripts/setup_android_emulators.ps1`:
-
-```powershell
-[CmdletBinding()]
-param (
-    [string]$DeviceId = "",
-    [string]$TargetDevicePath = "/storage/emulated/0/RetroGames",
-    [switch]$SkipDownload = $false
-)
-
-$ErrorActionPreference = "Stop"
-$BaseDir = Split-Path -Parent $PSScriptRoot
-$ToolsDir = Join-Path $BaseDir "tools"
-$ApkCacheDir = Join-Path $BaseDir "tools\android_apks"
-
-if (-not (Test-Path $ApkCacheDir)) {
-    New-Item -ItemType Directory -Path $ApkCacheDir -Force | Out-Null
-}
-
-Write-Host ">>> Identificando conexões via ADB..." -ForegroundColor Cyan
-
-# 1. Resolução Segura de Dispositivo (Suporte a Multi-Device)
-try {
-    $DeviceLines = (adb devices | Out-String) -split "`r?`n" | Where-Object { $_ -match "\bdevice\b" -and $_ -notmatch "List of devices" }
-} catch {
-    Write-Error "O utilitário adb não foi encontrado no PATH. Execute scripts/bootstrap.ps1 para instalar o Google.PlatformTools."
-}
-
-if (-not $DeviceLines) {
-    Write-Error "Nenhum dispositivo Android autorizado foi detectado. Ative a Depuração USB e autorize o computador."
-}
-
-if (-not $DeviceId) {
-    $DeviceId = ($DeviceLines[0] -split "\s+")[0]
-    Write-Host ">>> Dispositivo selecionado automaticamente: $DeviceId" -ForegroundColor Yellow
-}
-
-$AdbArgs = @("-s", $DeviceId)
-
-# Identificação Dinâmica da Arquitetura
-& adb @AdbArgs start-server 2>$null | Out-Null
-$DeviceModelRaw = (& adb @AdbArgs shell "getprop ro.product.model") | Out-String
-$DeviceAbiRaw   = (& adb @AdbArgs shell "getprop ro.product.cpu.abi") | Out-String
-
-$DeviceModel = ($DeviceModelRaw.Trim() -split "`r?`n")[-1].Trim()
-$DeviceAbi   = ($DeviceAbiRaw.Trim() -split "`r?`n")[-1].Trim()
-Write-Host ">>> Dispositivo Alvo: $DeviceModel (ABI: $DeviceAbi)" -ForegroundColor Green
-
-if ($DeviceAbi -notmatch "arm64") {
-    Write-Warning "O dispositivo conectado não reporta ABI arm64-v8a ($DeviceAbi). Alguns APKs podem falhar."
-}
-
-# 2. Estruturação Completa de Pastas no Android
-Write-Host ">>> Criando estrutura hierárquica no armazenamento interno..." -ForegroundColor Cyan
-$Directories = @(
-    "$TargetDevicePath/bios/ps1",
-    "$TargetDevicePath/bios/ps2",
-    "$TargetDevicePath/bios/dc",
-    "$TargetDevicePath/roms/snes",
-    "$TargetDevicePath/roms/ps1",
-    "$TargetDevicePath/roms/ps2",
-    "$TargetDevicePath/roms/psp",
-    "$TargetDevicePath/roms/gc",
-    "$TargetDevicePath/roms/dc",
-    "$TargetDevicePath/saves/snes",
-    "$TargetDevicePath/saves/ps1",
-    "$TargetDevicePath/saves/ps2",
-    "$TargetDevicePath/saves/psp",
-    "$TargetDevicePath/saves/gc",
-    "$TargetDevicePath/saves/dc"
-)
-
-foreach ($Dir in $Directories) {
-    & adb @AdbArgs shell "mkdir -p `"$Dir`""
-}
-
-# 3. Injeção de Regras .stignore no Android
-$LocalStIgnore = Join-Path $BaseDir "data\saves\.stignore"
-if (Test-Path $LocalStIgnore) {
-    & adb @AdbArgs push $LocalStIgnore "$TargetDevicePath/saves/.stignore" | Out-Null
-} else {
-    $StIgnoreContent = @"
-// .stignore para retrogames-saves
-*.state*
-*.s[0-9][0-9]
-*.nvram.bak
-*.tmp*
-*.lock*
-*.lck
-*.wal
-*.shm
-(?d).DS_Store
-(?d)thumbs.db
-(?d)desktop.ini
-(?d).syncthing.*
-"@
-    $TempStIgnore = [System.IO.Path]::GetTempFileName()
-    Set-Content -Path $TempStIgnore -Value $StIgnoreContent -Encoding UTF8
-    & adb @AdbArgs push $TempStIgnore "$TargetDevicePath/saves/.stignore" | Out-Null
-    Remove-Item -Path $TempStIgnore -Force
-}
-
-# 4. Definição do Catálogo de Emuladores ARM64
-$Emulators = @(
-    @{
-        Name    = "RetroArch (Universal)"
-        Package = "com.retroarch.aarch64"
-        Url     = "https://buildbot.libretro.com/nightly/android/RetroArch_aarch64.apk"
-        File    = Join-Path $ApkCacheDir "RetroArch_aarch64.apk"
-    },
-    @{
-        Name    = "DuckStation (PS1)"
-        Package = "com.github.stenzek.duckstation"
-        Url     = "" # DuckStation Android é mantido preferencialmente em cache local
-        File    = Join-Path $ApkCacheDir "duckstation-android.apk"
-    },
-    @{
-        Name    = "PPSSPP (PSP)"
-        Package = "org.ppsspp.ppsspp"
-        Url     = "https://www.ppsspp.org/files/1_18_1/ppsspp.apk"
-        File    = Join-Path $ApkCacheDir "ppsspp.apk"
-    },
-    @{
-        Name    = "Dolphin (GameCube/Wii)"
-        Package = "org.dolphinemu.dolphinemu"
-        Url     = "https://dolphin-emu.org/download/get/latest/dolphin-master.apk"
-        File    = Join-Path $ApkCacheDir "dolphin-android.apk"
-    },
-    @{
-        Name    = "Flycast (Dreamcast)"
-        Package = "com.flyinghead.flycast"
-        Url     = "https://github.com/flyinghead/flycast/releases/download/v2.4/flycast-release.apk"
-        File    = Join-Path $ApkCacheDir "flycast-android.apk"
-    }
-)
-
-# 5. Download e Instalação dos APKs
-foreach ($Emu in $Emulators) {
-    Write-Host "`n--- Processando: $($Emu.Name) ---" -ForegroundColor Yellow
-
-    if (-not $SkipDownload -and $Emu.Url) {
-        if (-not (Test-Path $Emu.File) -or (Get-Item $Emu.File).Length -lt 1024) {
-            Write-Host "Baixando pacote atualizado ($($Emu.Url))..." -ForegroundColor Gray
-            try {
-                Invoke-WebRequest -Uri $Emu.Url -OutFile $Emu.File -MaximumRedirection 10 -UserAgent "Mozilla/5.0"
-            } catch {
-                if (Test-Path $Emu.File) { Remove-Item $Emu.File -Force }
-                Write-Warning "Falha no download online de $($Emu.Name). Verifique a URL ou forneça o APK em tools\android_apks\"
-            }
-        }
-    }
-
-    if ((Test-Path $Emu.File) -and (Get-Item $Emu.File).Length -ge 1024) {
-        Write-Host "Instalando/Atualizando APK no dispositivo Android..." -ForegroundColor Green
-        & adb @AdbArgs install -r -d -g $Emu.File
-
-        # Concessão mandatória de MANAGE_EXTERNAL_STORAGE (Android 11+)
-        Write-Host "Concedendo permissão MANAGE_EXTERNAL_STORAGE..." -ForegroundColor Gray
-        & adb @AdbArgs shell "appops set $($Emu.Package) MANAGE_EXTERNAL_STORAGE allow" 2>$null
-    } else {
-        Write-Warning "APK válido para $($Emu.Name) não encontrado em $($Emu.File). Etapa ignorada."
-    }
-}
-
-# 6. Tratamento Especial para o NetherSX2 (PS2)
-$NetherApk = Join-Path $ApkCacheDir "NetherSX2.apk"
-if (Test-Path $NetherApk) {
-    Write-Host "`n--- Instalando NetherSX2 (PS2) do cache local ---" -ForegroundColor Yellow
-    & adb @AdbArgs install -r -d -g $NetherApk
-    & adb @AdbArgs shell "appops set xyz.aethersx2.android MANAGE_EXTERNAL_STORAGE allow" 2>$null
-    & adb @AdbArgs shell "appops set xyz.nethersx2.android MANAGE_EXTERNAL_STORAGE allow" 2>$null
-} else {
-    Write-Host "`n[AVISO] NetherSX2.apk não encontrado em tools\android_apks\. Copie o APK patcheado para concluir a instalação do PS2." -ForegroundColor Magenta
-}
-
-# 7. Injeção de Arquivos de Configuração Específicos para Android
-Write-Host "`n>>> Injetando configurações automáticas dos emuladores no Android..." -ForegroundColor Cyan
-$AndroidTemplatesDir = Join-Path $BaseDir "templates\android"
-
-if (Test-Path $AndroidTemplatesDir) {
-    # 7.1 Espelhar templates para a pasta central de configurações no dispositivo
-    Write-Host "Enviando perfis padronizados para $TargetDevicePath/config/..." -ForegroundColor Gray
-    Get-ChildItem -Path $AndroidTemplatesDir -File | ForEach-Object {
-        & adb @AdbArgs push $_.FullName "$TargetDevicePath/config/$($_.Name)" 2>$null | Out-Null
-    }
-
-    # 7.2 Injeção Direta - RetroArch (Universal)
-    $RetroArchCfg = Join-Path $AndroidTemplatesDir "retroarch.cfg"
-    if (Test-Path $RetroArchCfg) {
-        Write-Host "Aplicando configuração: RetroArch..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/RetroArch /storage/emulated/0/Android/data/com.retroarch.aarch64/files" 2>$null | Out-Null
-        & adb @AdbArgs push $RetroArchCfg "/storage/emulated/0/RetroArch/retroarch.cfg" 2>$null | Out-Null
-        & adb @AdbArgs push $RetroArchCfg "/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg" 2>$null | Out-Null
-    }
-
-    # 7.3 Injeção Direta - PPSSPP (PSP)
-    $PpssppIni = Join-Path $AndroidTemplatesDir "ppsspp.ini"
-    if (Test-Path $PpssppIni) {
-        Write-Host "Aplicando configuração: PPSSPP..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/PSP/SYSTEM /storage/emulated/0/Android/data/org.ppsspp.ppsspp/files/PSP/SYSTEM" 2>$null | Out-Null
-        & adb @AdbArgs push $PpssppIni "/storage/emulated/0/PSP/SYSTEM/ppsspp.ini" 2>$null | Out-Null
-        & adb @AdbArgs push $PpssppIni "/storage/emulated/0/Android/data/org.ppsspp.ppsspp/files/PSP/SYSTEM/ppsspp.ini" 2>$null | Out-Null
-    }
-
-    # 7.4 Para o perfil inicial do Dolphin, consulte o script executável:
-    # ele inicia o app, aguarda a criação do arquivo e preserva configurações existentes.
-    # O usuário seleciona as pastas de jogos pelo seletor do Android.
-
-    # 7.5 Injeção Direta - Flycast (Dreamcast)
-    $FlycastCfg = Join-Path $AndroidTemplatesDir "emu.cfg"
-    if (Test-Path $FlycastCfg) {
-        Write-Host "Aplicando configuração: Flycast..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Flycast /storage/emulated/0/Android/data/com.flyinghead.flycast/files" 2>$null | Out-Null
-        & adb @AdbArgs push $FlycastCfg "/storage/emulated/0/Flycast/emu.cfg" 2>$null | Out-Null
-        & adb @AdbArgs push $FlycastCfg "/storage/emulated/0/Android/data/com.flyinghead.flycast/files/emu.cfg" 2>$null | Out-Null
-    }
-
-    # 7.6 Configuração do DuckStation
-    $DuckSettings = Join-Path $AndroidTemplatesDir "duckstation_settings.ini"
-    if (Test-Path $DuckSettings) {
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/com.github.stenzek.duckstation/files" 2>$null | Out-Null
-        & adb @AdbArgs push $DuckSettings "/storage/emulated/0/Android/data/com.github.stenzek.duckstation/files/settings.ini" 2>$null | Out-Null
-    }
-    Write-Host "Injeção de configurações concluída." -ForegroundColor Green
-}
-
-```
-
-O [script de provisionamento](../scripts/setup_android_emulators.ps1) instala o APK
-ARM64 do [Syncthing-Fork](https://github.com/researchxxl/syncthing-android/releases)
-e confere o SHA-256 publicado antes de chamar o ADB. Para instalação com
-`-SkipDownload`, coloque o APK oficial da versão indicada no script em
-`tools/android_apks/` com o nome publicado. Clientes legados já instalados
-continuam reconhecidos. A troca de pacote em um aparelho pareado requer a
-migração da configuração pelo app.
+Para instalação offline com `-SkipDownload`, coloque o APK oficial da versão indicada no script em `tools/android_apks/` com o nome publicado. Clientes legados do Syncthing já instalados continuam reconhecidos; a troca de pacote em um aparelho pareado requer a migração da configuração pelo app.
 
 ---
 
@@ -378,22 +157,22 @@ migração da configuração pelo app.
      ```
 5. **Configuração dos Emuladores no Android:**
    * Graças à **injeção automática de configurações** executada na etapa 7 do script ADB:
-     * **RetroArch:** Já inicializa com diretórios de BIOS (`RetroGames/bios/`), saves (`RetroGames/saves/snes/`) e ROMs (`RetroGames/roms/`) pré-configurados com backend Vulkan e playlist oficial de Super Nintendo gerada dinamicamente com os títulos da biblioteca vinculados ao Snes9x (ver nota de segurança abaixo).
-     * **PPSSPP:** Já inicializa com MemoryStick e `SAVEDATA` apontando para `RetroGames/saves/psp/` e diretório de ROMs em `RetroGames/roms/psp/`.
-     * **Dolphin:** Após aplicar o perfil inicial, abra o aplicativo e adicione `RetroGames/roms/gc/` e `RetroGames/roms/wii/` pelo seletor do Android, concedendo acesso. Ajuste o backend gráfico conforme o dispositivo, se necessário.
-     * **Flycast:** Já inicializa com VMU em `RetroGames/saves/dc/`, BIOS em `RetroGames/bios/dc/` e ROMs em `RetroGames/roms/dc/`.
+     * **RetroArch:** Já inicializa com diretórios de BIOS (`RetroGames/bios/`), saves (`RetroGames/saves/snes/` e override `Mupen64Plus-Next.cfg` para `RetroGames/saves/n64/`) e ROMs (`RetroGames/roms/`), backend Vulkan e playlists de Super Nintendo e Nintendo 64 geradas dinamicamente (ver nota de segurança abaixo).
+     * **PPSSPP:** Após a injeção do perfil gráfico/ROMs, selecione `/storage/emulated/0/RetroGames/saves/psp/` como pasta do Memory Stick no menu *Configurações → Sistema → Pasta do Memory Stick* para que `PSP/SAVEDATA/` fique sincronizado.
+     * **Dolphin:** Após aplicar o perfil inicial, abra o aplicativo e adicione `RetroGames/roms/gc/` e `RetroGames/roms/wii/` pelo seletor do Android. Sob o Scoped Storage, os saves de GC/Wii residem na pasta privada do Dolphin; utilize a importação/exportação de dados do app ou cópia via ADB para transferi-los com `RetroGames/saves/gc/` e `RetroGames/saves/wii/`.
+     * **Flycast:** Quando `MANAGE_EXTERNAL_STORAGE` está concedida, inicializa com VMU em `RetroGames/saves/dc/` (`vmu_save_A1.bin`), BIOS em `RetroGames/bios/dc/` (`dc_boot.bin`) e ROMs em `RetroGames/roms/dc/`.
      * **DuckStation:** O script disponibiliza o perfil em `RetroGames/config/`. Se o Android pedir acesso aos arquivos, selecione o diretório pelo app.
      * **NetherSX2:** Importe o cartão `.ps2` e vincule-o ao jogo no app. Use a pasta compartilhada para transferir o arquivo do título após o fechamento do emulador. [Procedimento de cartões de PS2](guia-inicio.md#62-cartões-de-playstation-2-no-pcsx2-e-nethersx2)
 
 > [!IMPORTANT]
 > **Delimitação de Segurança Android sem Root (RetroArch e Núcleos Libretro):**  
 > O RetroGame Lab opera em dispositivos de fábrica **sem privilégios de root**. A partir do Android 10, o linker dinâmico do sistema operacional (`linker64`) proíbe o carregamento (`dlopen`) de código executável nativo (`.so`) a partir do armazenamento externo ou compartilhado (`/storage/emulated/0/...`), permitindo execução estritamente a partir do namespace interno da aplicação (`/data/user/0/<pacote>/`).  
-> Como o ADB sem root não tem permissão de escrita em diretórios privados de outros aplicativos, o script automatiza toda a configuração do RetroArch e gera a playlist do Super Nintendo pré-vinculada ao Snes9x, mas exige uma **ação única do usuário no primeiro boot** para que o próprio processo do RetroArch baixe o binário para seu namespace interno:  
+> Como o ADB sem root não tem permissão de escrita em diretórios privados de outros aplicativos, o script automatiza toda a configuração do RetroArch e gera as playlists de Super Nintendo e Nintendo 64 pré-vinculadas aos núcleos, mas exige uma **ação única do usuário no primeiro boot** para que o próprio processo do RetroArch baixe os binários para seu namespace interno:  
 > 1. No RetroArch, acesse **Atualizador Online** (*Online Updater*).  
 > 2. Toque em **Atualizar Arquivos de Informações dos Núcleos** (*Update Core Info Files*).  
 > 3. Toque em **Baixar Núcleo** (*Core Downloader*).  
-> 4. Selecione **Nintendo - SNES / SFC (Snes9x)**.  
-> Uma vez baixado, todos os títulos da aba lateral do Super Nintendo abrirão imediatamente sem requerer qualquer outra configuração.
+> 4. Selecione **Nintendo - SNES / SFC (Snes9x)** e **Nintendo - Nintendo 64 (Mupen64Plus-Next GLES3)**.  
+> Uma vez baixados, todos os títulos das abas de SNES e N64 abrirão imediatamente sem requerer qualquer outra configuração.
 
 ---
 

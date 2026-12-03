@@ -38,7 +38,7 @@ O script executara de forma idempotente:
 1. Instalacao dos pacotes necessarios via `winget` (`Microsoft.VCRedist.2015+.x64`, `Microsoft.DirectX`, `Google.PlatformTools`, `Syncthing.Syncthing`, `7zip.7zip`, `Astral-sh.uv`, `Git.Git`).
 2. Criacao da estrutura de diretorios em `data/` (`bios`, `roms`, `saves`, `states`) e `bin/`.
 3. Criacao dos marcadores de portabilidade (`portable.txt`) para PCSX2, DuckStation e Dolphin.
-4. Vinculacao da pasta `bin/ppsspp/memstick/PSP/SAVEDATA` a `data/saves/psp/SAVEDATA/` via juncao NTFS.
+4. Vinculacao da pasta `bin/ppsspp/memstick/PSP/SAVEDATA` a `data/saves/psp/PSP/SAVEDATA/` via juncao NTFS.
 5. Injecao dos templates pre-configurados de `templates/config/` (direcionando saves e BIOS para caminhos relativos de `data/`).
 
 ### 2.3 Download e Instalacao dos Emuladores Portateis no Windows 11
@@ -95,7 +95,7 @@ Caso prefira baixar manualmente, faca o download das versoes portateis oficiais 
 | **Dreamcast** (Flycast) | `bin/flycast/` | `flycast.exe` | [Flycast Releases](https://github.com/flyinghead/flycast/releases) (`flycast-win64.zip`) |
 | **PlayStation 3** (RPCS3 - Windows) | `bin/rpcs3/` | `rpcs3.exe` | [RPCS3 Binaries](https://github.com/RPCS3/rpcs3-binaries-win/releases) (`rpcs3-...-win64.7z`) |
 | **Xbox 360** (Xenia - Windows) | `bin/xenia/` | `xenia.exe` | [Xenia Canary](https://github.com/xenia-canary/xenia-canary-releases/releases) (`xenia_canary.zip`) |
-| **Nintendo Switch** (Ryujinx - Windows) | `bin/ryujinx/` | `Ryujinx.exe` | [Ryujinx Releases](https://github.com/Ryubing/Ryujinx/releases) (`ryujinx-...-win_x64.zip`) |
+| **Nintendo Switch** (Ryujinx - Windows) | `bin/ryujinx/` | `Ryujinx.exe` | [Ryujinx Releases](https://git.ryujinx.app/Ryubing/Ryujinx/releases) (`ryujinx-...-win_x64.zip`) |
 | **Frontend** (ES-DE Opcional) | `bin/es-de/` | `ES-DE.exe` | [ES-DE Frontend](https://es-de.org/) (`Portable Release .zip`) |
 
 > [!IMPORTANT]
@@ -124,7 +124,7 @@ uv run retrogame-lab info
 Deposite os firmwares oficiais nas pastas correspondentes em `data/bios/`:
 * **PS1:** `data/bios/ps1/scph1001.bin` ou `scph5501.bin`.
 * **PS2:** `data/bios/ps2/scph39001.bin`.
-* **Dreamcast:** `data/bios/dc/boot.bin`.
+* **Dreamcast:** `data/bios/dc/dc_boot.bin` (e opcionalmente `dc_flash.bin`).
 
 ### 3.2 Ingestao Segura de Jogos (ROMs)
 > [!IMPORTANT]
@@ -217,7 +217,7 @@ pwsh -NoProfile -File scripts\setup_android_emulators.ps1
 O script realiza automaticamente todas as configuracoes criticas de sistema:
 1. **Identificacao da ABI:** Confirma que o processador e `arm64-v8a`.
 2. **Estrutura de Pastas:** Cria `/storage/emulated/0/RetroGames/` com subpastas `bios/`, `roms/` e `saves/` particionadas por plataforma.
-3. **Injecao de Seguranca:** Grava o arquivo `/storage/emulated/0/RetroGames/saves/.stignore` para impedir o envio de savestates e arquivos de trava.
+3. **Injecao de Seguranca:** Grava os arquivos `.stignore` em `saves/`, `roms/` e `bios/` no Android para impedir o envio de savestates, arquivos de trava, pastas exclusivas de desktop e recibos locais de conversao.
 4. **Bypass de Scoped Storage:** Concede a permissao especial `MANAGE_EXTERNAL_STORAGE` para os pacotes dos emuladores via `appops`, permitindo leitura e gravacao direta em `/storage/emulated/0/RetroGames/`.
 5. **Whitelist de Bateria (Doze Mode):** Adiciona os pacotes do Syncthing a lista de isencao de economia de energia (`dumpsys deviceidle whitelist`), garantindo sincronizacao em segundo plano com a tela apagada.
 6. **Instalacao de Emuladores:** Baixa e instala as versoes oficiais ARM64 de RetroArch, PPSSPP, Dolphin, Flycast e NetherSX2 Classic (e instala DuckStation caso o APK esteja presente na pasta `tools/android_apks/`).
@@ -280,6 +280,7 @@ no Windows e no Android, mantendo as regras locais. Se houver uma diretiva
 (?i)/ps3
 (?i)/xbox360
 (?i)/switch
+*.retrogame.json
 ```
 
 No Syncthing-Fork, abra ROMs e BIOS, escolha **Somente receber** em **Tipo de pasta**
@@ -361,35 +362,35 @@ acima. Com os emuladores fechados, faça backup do cartão de destino e atualize
 a cópia compartilhada. No caminho inverso, aguarde a transferência para
 `RetroGames/saves/ps2/` e atualize a cópia do cartão usada pelo NetherSX2.
 
-### 6.3 RetroArch (SNES / 2D)
+### 6.3 RetroArch (SNES / Nintendo 64 / 2D)
 
-O script de provisionamento automatizado já injeta os diretórios de BIOS, saves e a playlist oficial do Super Nintendo pré-vinculada ao Snes9x. Devido à segurança da plataforma Android (restrição de namespace do linker nativo sem permissão de root no ADB), os binários de núcleos (.so) precisam ser baixados diretamente pelo processo do RetroArch no primeiro uso:
+O script de provisionamento automatizado já injeta os diretórios de BIOS, saves (`saves/snes/` e override `Mupen64Plus-Next.cfg` apontando para `saves/n64/`) e as playlists de Super Nintendo e Nintendo 64. Devido à segurança da plataforma Android (restrição de namespace do linker nativo sem permissão de root no ADB), os binários de núcleos (.so) precisam ser baixados diretamente pelo processo do RetroArch no primeiro uso:
 
 1. Abra o RetroArch no Android.
 2. Vá em **Atualizador Online** (*Online Updater*):
    * Toque em **Atualizar Arquivos de Informações dos Núcleos** (*Update Core Info Files*).
-   * Toque em **Baixar Núcleo** (*Core Downloader*) e selecione **Nintendo - SNES / SFC (Snes9x)**.
-3. Concluído o download, vá para a aba lateral do **Super Nintendo** já criada pelo provisionamento e execute qualquer jogo com 1 clique.
+   * Toque em **Baixar Núcleo** (*Core Downloader*) e selecione **Nintendo - SNES / SFC (Snes9x)** e **Nintendo - Nintendo 64 (Mupen64Plus-Next GLES3)**.
+3. Concluído o download, vá para as abas de **Super Nintendo** e **Nintendo 64** criadas pelo provisionamento e execute qualquer jogo com 1 clique.
 4. *(Opcional / Confirmação)* Em **Configurações** $\rightarrow$ **Diretório**, confirme se:
-   * Gravação / Salvar (*Savefile*): aponta para `/storage/emulated/0/RetroGames/saves/snes/`.
-   * Estados Salvos (*Savestate*): mantido na pasta interna (nunca aponte para `saves/` compartilhada).
+   * Gravação / Salvar (*Savefile*): aponta para `/storage/emulated/0/RetroGames/saves/snes/` (o override de N64 redireciona automaticamente para `saves/n64/`).
+   * Estados Salvos (*Savestate*): mantido fora da pasta `saves/` compartilhada (`/storage/emulated/0/RetroGames/states`).
    * Sistema / BIOS: aponta para `/storage/emulated/0/RetroGames/bios/`.
 
 ### 6.4 PPSSPP (PlayStation Portable)
 1. Abra o PPSSPP no Android.
-2. Va em **Configuracoes** $\rightarrow$ **Sistema** $\rightarrow$ **Diretorio do Memory Stick**.
-3. Selecione a pasta `/storage/emulated/0/RetroGames/saves/psp/`.
-4. Os dados serao lidos e gravados automaticamente na subpasta `SAVEDATA/`.
+2. Va em **Configuracoes** $\rightarrow$ **Sistema** $\rightarrow$ **Pasta do Memory Stick** (*Memory Stick folder*).
+3. Selecione a pasta `/storage/emulated/0/RetroGames/saves/psp/` pelo seletor do Android (obrigatorio sob Scoped Storage).
+4. Os dados serao lidos e gravados automaticamente na subpasta `PSP/SAVEDATA/`.
 
 ### 6.5 Dolphin (GameCube / Wii)
 1. Abra o Dolphin.
-2. Adicione a pasta de jogos `/storage/emulated/0/RetroGames/roms/gc/`.
-3. Em **Configuracoes** $\rightarrow$ **GameCube**, defina o diretorio do Slot A para `/storage/emulated/0/RetroGames/saves/gc/` (utilizando cartoes GCI ou pasta de regiao).
+2. Adicione as pastas de jogos `/storage/emulated/0/RetroGames/roms/gc/` e `/storage/emulated/0/RetroGames/roms/wii/` pelo seletor do Android.
+3. Sob o Scoped Storage do Android, os saves de GameCube (`GC/`) e Wii (`Wii/title/`) permanecem no armazenamento privado do Dolphin (`Android/data/org.dolphinemu.dolphinemu/files/`). Utilize a exportacao/importacao de dados do aplicativo ou `adb pull`/`adb push` com o emulador fechado para transferir saves entre o Dolphin Android e `RetroGames/saves/gc/` ou `RetroGames/saves/wii/`.
 
 ### 6.6 Flycast (Dreamcast)
 1. Abra o Flycast.
-2. Adicione a pasta de ROMs `/storage/emulated/0/RetroGames/roms/dc/`.
-3. Configure o diretorio de dados e BIOS para apontar para `/storage/emulated/0/RetroGames/bios/dc/` e os saves de VMU para `/storage/emulated/0/RetroGames/saves/dc/`.
+2. Caso o acesso direto ao armazenamento (`MANAGE_EXTERNAL_STORAGE`) esteja ativo, `emu.cfg` ja aponta ROMs para `/storage/emulated/0/RetroGames/roms/dc/`, BIOS para `/storage/emulated/0/RetroGames/bios/dc/` (`dc_boot.bin`) e VMUs para `/storage/emulated/0/RetroGames/saves/dc/` (`vmu_save_A1.bin`).
+3. Em aparelhos sem acesso direto liberado, adicione as pastas pelo seletor do aplicativo e utilize a importacao/exportacao de VMUs.
 
 ---
 
