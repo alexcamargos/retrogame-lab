@@ -32,8 +32,17 @@ if (-not $DeviceLines -or $DeviceLines.Count -eq 0) {
     Write-Error "Nenhum dispositivo Android autorizado foi detectado. Ative a Depuração USB e autorize o computador."
 }
 
-if (-not $DeviceId) {
-    $DeviceId = ($DeviceLines[0].Trim() -split "\s+")[0]
+$AuthorizedDevices = @($DeviceLines | ForEach-Object { ($_.Trim() -split "\s+")[0] } | Where-Object { $_ })
+
+if ($DeviceId) {
+    if ($AuthorizedDevices -notcontains $DeviceId) {
+        Write-Error "Dispositivo ADB selecionado não está autorizado: $DeviceId"
+    }
+} else {
+    if ($AuthorizedDevices.Count -gt 1) {
+        Write-Error "Há vários aparelhos autorizados ($($AuthorizedDevices -join ', ')). Informe -DeviceId <serial>."
+    }
+    $DeviceId = $AuthorizedDevices[0]
     Write-Host ">>> Dispositivo selecionado automaticamente: $DeviceId" -ForegroundColor Yellow
 }
 
@@ -109,12 +118,28 @@ foreach ($Dir in $Directories) {
     & adb @AdbArgs shell "mkdir -p `"$Dir`""
 }
 
-# 3. Injeção de Regras .stignore no Android
-$RemoteIgnoreExists = (& adb @AdbArgs shell "[ -f '$TargetDevicePath/saves/.stignore' ] && echo exists") | Out-String
-if ($RemoteIgnoreExists -match 'exists') {
-    Write-Warning "O .stignore Android existente foi preservado. Execute 'retrogame syncthing --apply --no-windows' para incorporar as regras obrigatórias."
-} else {
-    $StIgnoreContent = @"
+# 3. Injeção de Regras .stignore no Android (LF puro UTF-8 sem BOM)
+function Push-AndroidIgnoreIfMissing {
+    param (
+        [string]$RemoteIgnorePath,
+        [string]$Content
+    )
+    $RemoteIgnoreExists = (& adb @AdbArgs shell "[ -f '$RemoteIgnorePath' ] && echo exists") | Out-String
+    if ($RemoteIgnoreExists -match 'exists') {
+        Write-Warning "O .stignore Android existente em '$RemoteIgnorePath' foi preservado. Execute 'retrogame syncthing --apply --no-windows' para incorporar as regras obrigatórias."
+        return
+    }
+    $TempStIgnore = [System.IO.Path]::GetTempFileName()
+    try {
+        $Normalized = ($Content -replace "`r`n", "`n").TrimEnd("`n") + "`n"
+        [System.IO.File]::WriteAllText($TempStIgnore, $Normalized, [System.Text.UTF8Encoding]::new($false))
+        & adb @AdbArgs push $TempStIgnore $RemoteIgnorePath | Out-Null
+    } finally {
+        Remove-Item -Path $TempStIgnore -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$StIgnoreSavesContent = @"
 // .stignore para retrogames-saves
 *.state*
 *.s[0-9][0-9]
@@ -136,11 +161,17 @@ ps3/
 xbox360/
 switch/
 "@
-    $TempStIgnore = [System.IO.Path]::GetTempFileName()
-    Set-Content -Path $TempStIgnore -Value $StIgnoreContent -Encoding UTF8
-    & adb @AdbArgs push $TempStIgnore "$TargetDevicePath/saves/.stignore" | Out-Null
-    Remove-Item -Path $TempStIgnore -Force
-}
+Push-AndroidIgnoreIfMissing "$TargetDevicePath/saves/.stignore" $StIgnoreSavesContent
+
+$StIgnoreMediaContent = @"
+// Plataformas exclusivas do desktop e recibos locais de conversao
+(?i)/ps3
+(?i)/xbox360
+(?i)/switch
+*.retrogame.json
+"@
+Push-AndroidIgnoreIfMissing "$TargetDevicePath/roms/.stignore" $StIgnoreMediaContent
+Push-AndroidIgnoreIfMissing "$TargetDevicePath/bios/.stignore" $StIgnoreMediaContent
 
 # 4. Definição do Catálogo de Emuladores ARM64
 $Emulators = @(
@@ -193,6 +224,12 @@ foreach ($Emu in $Emulators) {
         Write-Host "Tentando baixar pacote atualizado ($($Emu.Url))..." -ForegroundColor Gray
         try {
             Invoke-WebRequest -Uri $Emu.Url -OutFile $Emu.DefaultFile -MaximumRedirection 10 -UserAgent "Mozilla/5.0"
+            $HeadBytes = Get-Content -Path $Emu.DefaultFile -AsByteStream -TotalCount 64 -ErrorAction SilentlyContinue
+            $HeadText = if ($HeadBytes) { [System.Text.Encoding]::UTF8.GetString($HeadBytes).TrimStart() } else { "" }
+            if ($HeadText -match "^(?i)(<!doctype|<html)") {
+                Remove-Item $Emu.DefaultFile -Force -ErrorAction SilentlyContinue
+                throw "Resposta HTML inesperada em vez de APK."
+            }
             if ((Test-Path $Emu.DefaultFile) -and (Get-Item $Emu.DefaultFile).Length -ge 1024) {
                 $LocalApk = $Emu.DefaultFile
             }
@@ -207,6 +244,9 @@ foreach ($Emu in $Emulators) {
     if ($LocalApk) {
         Write-Host "Instalando/Atualizando APK no dispositivo Android ($([System.IO.Path]::GetFileName($LocalApk)))..." -ForegroundColor Green
         & adb @AdbArgs install -r -d -g $LocalApk
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Falha ao instalar APK de $($Emu.Name) (código ADB: $LASTEXITCODE)."
+        }
         # Reavalia o pacote instalado após a instalação
         $InstalledPackagesRaw = (& adb @AdbArgs shell "pm list packages") | Out-String
         $InstalledPackages = @($InstalledPackagesRaw -split "`r?`n" | ForEach-Object {
@@ -256,6 +296,9 @@ if (-not $NetherApk -and -not $SkipDownload) {
 if ($NetherApk) {
     Write-Host "Instalando/Atualizando NetherSX2 do cache local ($([System.IO.Path]::GetFileName($NetherApk)))..." -ForegroundColor Green
     & adb @AdbArgs install -r -d -g $NetherApk
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Falha ao instalar APK do NetherSX2 (código ADB: $LASTEXITCODE)."
+    }
     $InstalledPackagesRaw = (& adb @AdbArgs shell "pm list packages") | Out-String
     $InstalledPackages = @($InstalledPackagesRaw -split "`r?`n" | ForEach-Object {
         if ($_ -match "^package:\s*(.+)$") { $Matches[1].Trim() }
@@ -303,21 +346,31 @@ if (Test-Path $AndroidTemplatesDir) {
         & adb @AdbArgs push $_.FullName "$TargetDevicePath/config/$($_.Name)" 2>$null | Out-Null
     }
 
-    # 7.2 Injeção Direta - RetroArch (Universal e SNES)
+    # 7.2 Injeção Direta - RetroArch (SNES e Nintendo 64)
     $RetroArchCfg = Join-Path $AndroidTemplatesDir "retroarch.cfg"
     if (Test-Path $RetroArchCfg) {
-        Write-Host "Aplicando configuração: RetroArch..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/RetroArch /storage/emulated/0/Android/data/com.retroarch.aarch64/files /storage/emulated/0/Android/data/com.retroarch.aarch64/files/cores /storage/emulated/0/Android/data/com.retroarch.aarch64/files/info /storage/emulated/0/RetroArch/playlists /storage/emulated/0/Android/data/com.retroarch.aarch64/files/playlists" 2>$null | Out-Null
+        $RetroArchPkg = Resolve-InstalledPackage @("com.retroarch.aarch64", "com.retroarch")
+        if (-not $RetroArchPkg) { $RetroArchPkg = "com.retroarch.aarch64" }
+        Write-Host "Aplicando configuração: RetroArch ($RetroArchPkg)..." -ForegroundColor Gray
+        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/RetroArch /storage/emulated/0/Android/data/$RetroArchPkg/files /storage/emulated/0/Android/data/$RetroArchPkg/files/cores /storage/emulated/0/Android/data/$RetroArchPkg/files/info /storage/emulated/0/RetroArch/playlists /storage/emulated/0/Android/data/$RetroArchPkg/files/playlists" 2>$null | Out-Null
         Push-AndroidConfigIfNeeded $RetroArchCfg "/storage/emulated/0/RetroArch/retroarch.cfg" -ForceOverwrite:$ForceTemplates
-        Push-AndroidConfigIfNeeded $RetroArchCfg "/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg" -ForceOverwrite:$ForceTemplates
+        Push-AndroidConfigIfNeeded $RetroArchCfg "/storage/emulated/0/Android/data/$RetroArchPkg/files/retroarch.cfg" -ForceOverwrite:$ForceTemplates
+
+        $N64CoreName = "Mupen64Plus-Next"
+        $N64Override = Join-Path $AndroidTemplatesDir "$N64CoreName.cfg"
+        if (Test-Path -LiteralPath $N64Override -PathType Leaf) {
+            $N64ConfigDir = "/storage/emulated/0/RetroArch/config/$N64CoreName"
+            & adb @AdbArgs shell "mkdir -p '$N64ConfigDir'" | Out-Null
+            Push-AndroidConfigIfNeeded $N64Override "$N64ConfigDir/$N64CoreName.cfg" -ForceOverwrite:$ForceTemplates
+        }
 
         # Geração e Injeção Automática de Playlists (SNES e Nintendo 64)
         $RetroArchPlaylists = @(
             @{
                 Label      = "Super Nintendo"
                 RomSubdir  = "snes"
-                Extensions = @(".sfc", ".smc", ".chd", ".zip")
-                CorePath   = "/data/user/0/com.retroarch.aarch64/cores/snes9x_libretro_android.so"
+                Extensions = @(".sfc", ".smc", ".zip")
+                CorePath   = "/data/user/0/$RetroArchPkg/cores/snes9x_libretro_android.so"
                 CoreName   = "Nintendo - SNES / SFC (Snes9x)"
                 DbName     = "Nintendo - Super Nintendo Entertainment System.lpl"
             },
@@ -325,7 +378,7 @@ if (Test-Path $AndroidTemplatesDir) {
                 Label      = "Nintendo 64"
                 RomSubdir  = "n64"
                 Extensions = @(".z64", ".n64", ".v64", ".zip")
-                CorePath   = "/data/user/0/com.retroarch.aarch64/cores/mupen64plus_next_gles3_libretro_android.so"
+                CorePath   = "/data/user/0/$RetroArchPkg/cores/mupen64plus_next_gles3_libretro_android.so"
                 CoreName   = "Nintendo - Nintendo 64 (Mupen64Plus-Next GLES3)"
                 DbName     = "Nintendo - Nintendo 64.lpl"
             }
@@ -368,7 +421,7 @@ if (Test-Path $AndroidTemplatesDir) {
                 $TempPlaylist = Join-Path $CoreCacheDir $Pl.DbName
                 $PlaylistObj | ConvertTo-Json -Depth 5 | Set-Content -Path $TempPlaylist -Encoding utf8
                 & adb @AdbArgs push $TempPlaylist "/storage/emulated/0/RetroArch/playlists/$($Pl.DbName)" 2>$null | Out-Null
-                & adb @AdbArgs push $TempPlaylist "/storage/emulated/0/Android/data/com.retroarch.aarch64/files/playlists/$($Pl.DbName)" 2>$null | Out-Null
+                & adb @AdbArgs push $TempPlaylist "/storage/emulated/0/Android/data/$RetroArchPkg/files/playlists/$($Pl.DbName)" 2>$null | Out-Null
             }
         }
 
@@ -381,10 +434,12 @@ if (Test-Path $AndroidTemplatesDir) {
     # 7.3 Injeção Direta - PPSSPP (PSP)
     $PpssppIni = Join-Path $AndroidTemplatesDir "ppsspp.ini"
     if (Test-Path $PpssppIni) {
-        Write-Host "Aplicando configuração: PPSSPP..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/PSP/SYSTEM /storage/emulated/0/Android/data/org.ppsspp.ppsspp/files/PSP/SYSTEM" 2>$null | Out-Null
+        $PpssppPkg = Resolve-InstalledPackage @("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold")
+        if (-not $PpssppPkg) { $PpssppPkg = "org.ppsspp.ppsspp" }
+        Write-Host "Aplicando configuração: PPSSPP ($PpssppPkg)..." -ForegroundColor Gray
+        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/PSP/SYSTEM /storage/emulated/0/Android/data/$PpssppPkg/files/PSP/SYSTEM" 2>$null | Out-Null
         Push-AndroidConfigIfNeeded $PpssppIni "/storage/emulated/0/PSP/SYSTEM/ppsspp.ini" -ForceOverwrite:$ForceTemplates
-        Push-AndroidConfigIfNeeded $PpssppIni "/storage/emulated/0/Android/data/org.ppsspp.ppsspp/files/PSP/SYSTEM/ppsspp.ini" -ForceOverwrite:$ForceTemplates
+        Push-AndroidConfigIfNeeded $PpssppIni "/storage/emulated/0/Android/data/$PpssppPkg/files/PSP/SYSTEM/ppsspp.ini" -ForceOverwrite:$ForceTemplates
     }
 
     # Na primeira execução o próprio Dolphin deve criar sua configuração.
@@ -497,13 +552,23 @@ if (Test-Path $AndroidTemplatesDir) {
 
     # 7.5 Injeção Direta - Flycast (Dreamcast)
     $FlycastCfg = Join-Path $AndroidTemplatesDir "emu.cfg"
-    if (Test-Path $FlycastCfg) {
-        Write-Host "Aplicando configuração: Flycast..." -ForegroundColor Gray
-        & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Flycast" 2>$null | Out-Null
-        Push-AndroidConfigIfNeeded $FlycastCfg "/storage/emulated/0/Flycast/emu.cfg" -ForceOverwrite:$ForceTemplates
-        foreach ($Pkg in @("com.flycast.emulator", "com.flyinghead.flycast")) {
-            & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Android/data/$Pkg/files" 2>$null | Out-Null
-            Push-AndroidConfigIfNeeded $FlycastCfg "/storage/emulated/0/Android/data/$Pkg/files/emu.cfg" -ForceOverwrite:$ForceTemplates
+    $FlycastPackage = Resolve-InstalledPackage @("com.flycast.emulator", "com.flyinghead.flycast")
+    if ((Test-Path -LiteralPath $FlycastCfg -PathType Leaf) -and $FlycastPackage) {
+        $AndroidSdk = ((& adb @AdbArgs shell "getprop ro.build.version.sdk") | Out-String).Trim()
+        $LegacyStorage = $AndroidSdk -match '^\d+$' -and [int]$AndroidSdk -lt 30
+        $FlycastStorageMode = if (-not $LegacyStorage) {
+            & adb @AdbArgs shell "appops set --uid $FlycastPackage MANAGE_EXTERNAL_STORAGE allow" | Out-Null
+            (& adb @AdbArgs shell "appops get --uid $FlycastPackage MANAGE_EXTERNAL_STORAGE") | Out-String
+        }
+        # A v2.7 grava a VMU por caminho de arquivo, sem suporte a URI do SAF.
+        if ($LegacyStorage -or $FlycastStorageMode -match '(?m)^MANAGE_EXTERNAL_STORAGE: allow\b') {
+            Write-Host "Aplicando configuração: Flycast..." -ForegroundColor Gray
+            $FlycastConfigDir = "/storage/emulated/0/Android/data/$FlycastPackage/files"
+            & adb @AdbArgs shell "mkdir -p /storage/emulated/0/Flycast '$FlycastConfigDir'" | Out-Null
+            Push-AndroidConfigIfNeeded $FlycastCfg "/storage/emulated/0/Flycast/emu.cfg" -ForceOverwrite:$ForceTemplates
+            Push-AndroidConfigIfNeeded $FlycastCfg "$FlycastConfigDir/emu.cfg" -ForceOverwrite:$ForceTemplates
+        } else {
+            Write-Warning "Flycast sem acesso direto ao armazenamento compartilhado. Adicione ROMs e BIOS pelo seletor do aplicativo e use a importação/exportação para transferir VMUs."
         }
     }
 

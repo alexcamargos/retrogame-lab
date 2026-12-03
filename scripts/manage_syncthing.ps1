@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Validação e provisionamento automatizado do Syncthing (Windows 11 e Android).
 .DESCRIPTION
@@ -33,6 +33,7 @@ param (
 )
 
 $ErrorActionPreference = "Stop"
+$BaseDir = Split-Path -Parent $PSScriptRoot
 
 $ArgsList = @("run", "retrogame-lab", "syncthing")
 
@@ -60,7 +61,13 @@ if ($Json) {
     $ArgsList += "--json"
 }
 
-& uv @ArgsList
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+Push-Location $BaseDir
+try {
+    & uv @ArgsList
+    if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+}
+finally {
+    Pop-Location
 }
