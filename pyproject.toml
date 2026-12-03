@@ -39,11 +39,8 @@ line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "D", "B", "UP", "C4", "SIM"]
-ignore = [
-    "D100", # Missing docstring in public module (checked where appropriate)
-    "D104", # Missing docstring in public package
-]
+select = ["E", "F", "W", "I", "D", "B", "B014", "BLE001", "UP", "C4", "SIM"]
+ignore = []
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
