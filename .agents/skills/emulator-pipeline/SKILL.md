@@ -36,8 +36,8 @@ pwsh -NoProfile -File scripts/audit_library.ps1
 # Saída estruturada em JSON (ideal para agentes e automações)
 pwsh -NoProfile -File scripts/audit_library.ps1 -Json
 
-# Execução direta via CLI Python
-uv run retrogame-lab audit [--json-output]
+# Execução direta via CLI Python (use --strict para falhar também em avisos)
+uv run retrogame-lab audit [--json-output] [--strict]
 ```
 
 * **Itens Verificados:**
@@ -52,19 +52,22 @@ Para adicionar novos títulos com validação de plataforma e normalização aut
 
 ```powershell
 # Ingestão de arquivo único (cópia)
-uv run retrogame-lab import-rom "C:\Downloads\Super Mario World.sfc" -p snes
+uv run retrogame-lab import-rom "<pasta_origem>\Super Mario World.sfc" -p snes
 
 # Ingestão movendo o arquivo original para data/roms/<platform>/
-uv run retrogame-lab import-rom "C:\Downloads\Gran Turismo 2.chd" -p ps1 --move
+uv run retrogame-lab import-rom "<pasta_origem>\Gran Turismo 2.chd" -p ps1 --move
 
 # Ingestão em lote de uma pasta com múltiplas ROMs
-uv run retrogame-lab import-rom "C:\Downloads\LotePS2\" -p ps2
+uv run retrogame-lab import-rom "<pasta_origem>\LotePS2\" -p ps2
+
+# Busca e ingestão interativa de acervos de preservação digital
+uv run retrogame-lab fetch-roms -p <plataforma> [-q <termo>] [-i <identificador>]
 ```
 
 ---
 
 ### 1.4 Padronização e Higienização de Nomenclatura (`sanitize`)
-Para auditar e higienizar a árvore de arquivos existente (converte espaços em `_` e remove caracteres especiais):
+Para auditar e higienizar ROMs existentes (converte espaços em `_`, padroniza em minúsculas e remove caracteres especiais, preservando saves nativos e mídias compostas):
 
 ```powershell
 # Simulação prévia das renomeações necessárias (Dry Run)
@@ -117,16 +120,31 @@ pwsh -NoProfile -File scripts/setup_android_emulators.ps1 [-DeviceId <id>] [-Ski
 ```
 
 * **Ações Executadas:**
-  * Valida conexão ADB e verifica compatibilidade ARM64 (`ro.product.cpu.abi`).
+  * Valida conexão ADB (exigindo `-DeviceId` quando há múltiplos aparelhos) e verifica compatibilidade ARM64 (`ro.product.cpu.abi`).
   * Cria estrutura em `/storage/emulated/0/RetroGames/` (`bios/`, `roms/`, `saves/`).
-  * Injeta o arquivo `.stignore` no dispositivo móvel para proteção anti-conflito.
+  * Injeta `.stignore` (LF puro) em `saves/`, `roms/` e `bios/` no dispositivo móvel.
   * Concede permissão de Scoped Storage `MANAGE_EXTERNAL_STORAGE` para os emuladores.
   * Configura whitelist de economia de bateria contra o Doze Mode no Syncthing.
-  * Injeta arquivos de configuração otimizados (`retroarch.cfg`, `ppsspp.ini`, `Dolphin.ini`, `emu.cfg`, `duckstation_settings.ini`, `nethersx2_settings.ini`) e gera playlist oficial de Super Nintendo pré-vinculada ao Snes9x.
+  * Injeta arquivos de configuração otimizados (`retroarch.cfg`, `Mupen64Plus-Next.cfg`, `ppsspp.ini`, `Dolphin.ini`, `emu.cfg`, `duckstation_settings.ini`, `nethersx2_settings.ini`) e gera playlists de Super Nintendo e Nintendo 64.
 
 ---
 
-### 1.8 Bootstrap Inicial do Host Windows
+### 1.8 Cartões Individuais de PS2 e Gerenciamento de Emuladores (Windows)
+Para provisionar cartões por jogo no PCSX2 e gerenciar versões portáteis em `bin/`:
+
+```powershell
+# Prévia e aplicação da configuração de cartão individual no PCSX2
+uv run retrogame-lab ps2-card [--rom <arquivo>] [--apply] [--new-card]
+
+# Download, checagem e atualização dos emuladores portáteis em bin/
+uv run retrogame-lab download-emulators [-e <lista>] [--force] [--force-templates]
+uv run retrogame-lab check-updates [-e <lista>]
+uv run retrogame-lab update-emulators [-e <lista>] [--force]
+```
+
+---
+
+### 1.9 Bootstrap Inicial do Host Windows
 Para provisionar pastas e ferramentas no Windows 11:
 
 ```powershell
