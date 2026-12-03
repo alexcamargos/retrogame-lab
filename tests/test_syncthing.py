@@ -53,9 +53,7 @@ WINDOWS_SYNCTHING_ID = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-
 
 
 @pytest.fixture
-def windows_config(
-    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-) -> Path:
+def windows_config(tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isola o diretório Windows e simula a geração da identidade pelo binário.
 
     Args:
@@ -120,11 +118,6 @@ def test_validate_stignore_content_valid(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     stignore = tmp_path / ".stignore"
     stignore.write_text("\n".join(STIGNORE_SAVE_RULES), encoding="utf-8")
@@ -140,11 +133,6 @@ def test_validate_stignore_content_missing_rules(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     stignore = tmp_path / ".stignore"
     stignore.write_text("*.state*\n*.tmp*\n", encoding="utf-8")
@@ -163,11 +151,6 @@ def test_validate_stignore_content_missing_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     stignore = tmp_path / "non_existent_.stignore"
     is_valid, missing = validate_stignore_content(stignore)
@@ -182,11 +165,6 @@ def test_find_windows_syncthing_binary_in_path(mocker: MockerFixture, tmp_path: 
         mocker: Fixture do pytest-mock.
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     fake_bin = tmp_path / "syncthing.exe"
     fake_bin.touch()
@@ -208,11 +186,6 @@ def test_find_windows_syncthing_binary_via_winget(
         tmp_path: Diretório temporário fornecido pelo pytest.
         monkeypatch: Fixture de variáveis de ambiente.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("shutil.which", return_value=None)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -232,11 +205,6 @@ def test_is_windows_syncthing_running(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch(
         "subprocess.check_output",
@@ -250,28 +218,23 @@ def test_is_windows_syncthing_running(mocker: MockerFixture) -> None:
     )
     assert is_windows_syncthing_running() is False
 
-    mocker.patch("subprocess.check_output", side_effect=Exception("tasklist error"))
+    mocker.patch("subprocess.check_output", side_effect=OSError("tasklist error"))
     assert is_windows_syncthing_running() is False
 
 
 def test_is_valid_syncthing_device_id() -> None:
-    """Verifica a validação rigorosa de formato de Device ID do Syncthing.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica a validação rigorosa de formato de Device ID do Syncthing."""
     valid_id = "AFMVTPS-CB2OY5G-NQ55K45-6LCQIU2-YAMHTS2-C4PGASG-QJB3RIY-DEUAHAM"
     assert is_valid_syncthing_device_id(valid_id) is True
 
     valid_raw = valid_id.replace("-", "")
     assert is_valid_syncthing_device_id(valid_raw) is True
 
+    # Dígitos fora do alfabeto Base32 do Syncthing (0, 1, 8, 9) devem falhar
+    assert is_valid_syncthing_device_id("0" * 56) is False
+    assert is_valid_syncthing_device_id("1" * 56) is False
+    assert is_valid_syncthing_device_id("8" * 56) is False
+    assert is_valid_syncthing_device_id("9" * 56) is False
     assert is_valid_syncthing_device_id("0091208971") is False
     assert is_valid_syncthing_device_id("emulator-5554") is False
     assert is_valid_syncthing_device_id("") is False
@@ -284,11 +247,6 @@ def test_start_windows_syncthing_daemon(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("retrogame_lab.syncthing.is_windows_syncthing_running", return_value=True)
     assert start_windows_syncthing_daemon() is True
@@ -313,11 +271,6 @@ def test_find_windows_syncthing_config(tmp_path: Path, monkeypatch: pytest.Monke
         tmp_path: Diretório temporário fornecido pelo pytest.
         monkeypatch: Fixture de variáveis de ambiente.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
@@ -338,17 +291,11 @@ def test_parse_windows_syncthing_config(tmp_path: Path, mocker: MockerFixture) -
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     (tmp_path / "cert.pem").touch()
     (tmp_path / "key.pem").touch()
     mocker.patch("retrogame_lab.syncthing.find_windows_syncthing_binary", return_value=tmp_path)
     mocker.patch("subprocess.check_output", return_value=WINDOWS_SYNCTHING_ID)
-
 
     xml_content = """<configuration version="44">
     <folder id="retrogames-saves" label="retrogames-saves" path="c:\\data\\saves"
@@ -385,11 +332,6 @@ def test_parse_windows_syncthing_config_missing_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     with pytest.raises(FileNotFoundError):
         parse_windows_syncthing_config(tmp_path / "nao_existe.xml")
@@ -401,11 +343,6 @@ def test_check_syncthing_rest_api(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     assert check_syncthing_rest_api(None) is None
 
@@ -420,8 +357,15 @@ def test_check_syncthing_rest_api(mocker: MockerFixture) -> None:
     assert status is not None
     assert status["uptime"] == 3600
 
-    mocker.patch("urllib.request.urlopen", side_effect=Exception("Connection refused"))
+    mocker.patch("urllib.request.urlopen", side_effect=OSError("Connection refused"))
     assert check_syncthing_rest_api("test-key") is None
+
+    mock_tls = mocker.patch("urllib.request.urlopen", return_value=mock_resp)
+    tls_status = check_syncthing_rest_api("test-key", port=8443, use_tls=True)
+    assert tls_status is not None
+    req_arg = mock_tls.call_args.args[0]
+    assert req_arg.full_url == "https://127.0.0.1:8443/rest/system/status"
+    assert mock_tls.call_args.kwargs["context"] is not None
 
 
 def test_audit_windows_syncthing(mock_repo_root: Path, mocker: MockerFixture) -> None:
@@ -431,11 +375,6 @@ def test_audit_windows_syncthing(mock_repo_root: Path, mocker: MockerFixture) ->
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     saves_dir = mock_repo_root / "data" / "saves"
     roms_dir = mock_repo_root / "data" / "roms"
@@ -493,9 +432,7 @@ def test_audit_windows_syncthing(mock_repo_root: Path, mocker: MockerFixture) ->
     assert any(i.category == "Binário" and i.status == ValidationStatus.OK for i in items)
     assert any(i.category == "Processo" and i.status == ValidationStatus.OK for i in items)
     assert any(i.category == "Saves" and "conformidade" in i.message for i in items)
-    direction_errors = [
-        item for item in items if item.category == "Direção da sincronização"
-    ]
+    direction_errors = [item for item in items if item.category == "Direção da sincronização"]
     assert len(direction_errors) == 2
     assert all(item.status == ValidationStatus.ERROR for item in direction_errors)
     assert all("Esperado: sendonly" in item.details for item in direction_errors)
@@ -508,11 +445,6 @@ def test_run_adb_command(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_proc = mocker.MagicMock()
     mock_proc.returncode = 0
@@ -536,11 +468,6 @@ def test_get_connected_adb_devices(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch(
         "retrogame_lab.syncthing.run_adb_command",
@@ -617,11 +544,6 @@ def test_audit_android_syncthing_connected(
         mocker: Fixture do pytest-mock.
         monkeypatch: Fixture para configurar a chave de teste.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("retrogame_lab.syncthing.get_connected_adb_devices", return_value=["phone-001"])
     monkeypatch.setenv(ANDROID_SYNCTHING_API_KEY_ENV, "fake-key")
@@ -670,11 +592,6 @@ def test_audit_android_syncthing_disconnected(mock_repo_root: Path, mocker: Mock
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("retrogame_lab.syncthing.get_connected_adb_devices", return_value=[])
     items, meta = audit_android_syncthing(mock_repo_root)
@@ -692,11 +609,6 @@ def test_apply_windows_syncthing_config(
         mock_repo_root: Fixture de raiz mockada.
         windows_config: Configuração do Syncthing isolada com binário simulado.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     result = apply_windows_syncthing_config(mock_repo_root, android_device_id=ANDROID_SYNCTHING_ID)
 
@@ -740,11 +652,6 @@ def test_apply_windows_syncthing_config_preserves_unrelated_invalid_id(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture de variáveis de ambiente.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.setenv("LOCALAPPDATA", str(mock_repo_root))
     monkeypatch.setattr("retrogame_lab.syncthing.is_windows_syncthing_running", lambda: False)
@@ -786,7 +693,8 @@ def test_apply_preserves_ignore_rules_and_shares_only_selected_device(
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text(
         f'<configuration><device id="{other}" name="outro"/>'
-        '<gui><apikey>key</apikey></gui></configuration>', encoding="utf-8"
+        "<gui><apikey>key</apikey></gui></configuration>",
+        encoding="utf-8",
     )
     ignore = mock_repo_root / "data" / "saves" / ".stignore"
     ignore.parent.mkdir(parents=True, exist_ok=True)
@@ -839,8 +747,12 @@ def test_apply_migrates_existing_folder_types_and_keeps_bindings(
     labels = ("saves", "roms", "bios")
     for name in labels:
         folder = ET.SubElement(
-            root, "folder", id=f"existing-{name}", label=f"retrogames-{name}",
-            type="sendreceive", paused="true",
+            root,
+            "folder",
+            id=f"existing-{name}",
+            label=f"retrogames-{name}",
+            type="sendreceive",
+            paused="true",
         )
         ET.SubElement(folder, "device", id="existing-peer")
     ET.ElementTree(root).write(cfg, encoding="utf-8")
@@ -857,7 +769,9 @@ def test_apply_migrates_existing_folder_types_and_keeps_bindings(
         f"existing-{name}" for name in labels
     ]
     assert [folder.get("type") for folder in migrated.findall("folder")] == [
-        "sendreceive", "sendonly", "sendonly"
+        "sendreceive",
+        "sendonly",
+        "sendonly",
     ]
     for folder in migrated.findall("folder"):
         assert folder.get("paused") == "true"
@@ -878,11 +792,6 @@ def test_apply_android_syncthing_setup(mock_repo_root: Path, mocker: MockerFixtu
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("retrogame_lab.syncthing.get_connected_adb_devices", return_value=["phone-001"])
     adb_calls: list[list[str]] = []
@@ -946,11 +855,6 @@ def test_run_syncthing_validation(mock_repo_root: Path, mocker: MockerFixture) -
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch(
         "retrogame_lab.syncthing.audit_windows_syncthing",
@@ -995,11 +899,6 @@ def test_render_syncthing_report(mocker: MockerFixture) -> None:
     Args:
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_console = mocker.MagicMock()
     report = SyncthingValidationReport(
@@ -1029,11 +928,6 @@ def test_cli_syncthing_json(mock_repo_root: Path, mocker: MockerFixture) -> None
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch(
         "retrogame_lab.syncthing.audit_windows_syncthing",
@@ -1066,11 +960,6 @@ def test_cli_syncthing_apply(mock_repo_root: Path, mocker: MockerFixture) -> Non
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_apply_win = mocker.patch(
         "retrogame_lab.cli.apply_windows_syncthing_config",
@@ -1169,7 +1058,9 @@ def test_cli_apply_blocks_all_writes_without_a_verified_android(
 
 
 def test_cli_apply_shares_only_with_the_android_verified_over_adb(
-    mock_repo_root: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
+    mock_repo_root: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
     windows_config: Path,
 ) -> None:
     """Confere os vínculos gravados no XML quando o primeiro remoto é outro aparelho.
@@ -1186,7 +1077,7 @@ def test_cli_apply_shares_only_with_the_android_verified_over_adb(
     (cfg.parent / "key.pem").touch()
     cfg.write_text(
         f'<configuration><device id="{OTHER_SYNCTHING_ID}" name="Outro PC"/>'
-        '<gui><apikey>local-test-key</apikey></gui></configuration>',
+        "<gui><apikey>local-test-key</apikey></gui></configuration>",
         encoding="utf-8",
     )
     monkeypatch.setenv("LOCALAPPDATA", str(mock_repo_root))
@@ -1218,7 +1109,8 @@ def test_cli_apply_shares_only_with_the_android_verified_over_adb(
     assert len(folders) == 3
     for folder in folders:
         assert {device.get("id") for device in folder.findall("device")} == {
-            WINDOWS_SYNCTHING_ID, ANDROID_SYNCTHING_ID
+            WINDOWS_SYNCTHING_ID,
+            ANDROID_SYNCTHING_ID,
         }
 
 
@@ -1286,8 +1178,7 @@ def test_cli_first_pairing_uses_the_generated_id_and_reapplies_without_posts(
         "retrogames-bios": "receiveonly",
     }
     assert all(
-        folder["devices"] == [{"deviceID": WINDOWS_SYNCTHING_ID}]
-        for folder in folders.values()
+        folder["devices"] == [{"deviceID": WINDOWS_SYNCTHING_ID}] for folder in folders.values()
     )
     assert api.request.call_count == 4
     assert prepare.call_count == 2
@@ -1335,11 +1226,6 @@ def test_cli_syncthing_start(mock_repo_root: Path, mocker: MockerFixture) -> Non
         mock_repo_root: Raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_start = mocker.patch(
         "retrogame_lab.cli.start_windows_syncthing_daemon",
@@ -1358,9 +1244,7 @@ def test_cli_syncthing_start(mock_repo_root: Path, mocker: MockerFixture) -> Non
         ),
     )
 
-    result = runner.invoke(
-        app, ["syncthing", "-p", str(mock_repo_root), "--start", "--no-android"]
-    )
+    result = runner.invoke(app, ["syncthing", "-p", str(mock_repo_root), "--start", "--no-android"])
     assert result.exit_code == 0
     assert "Daemon iniciado em segundo plano" in result.stdout
     assert mock_start.called
@@ -1378,11 +1262,6 @@ def test_parse_windows_syncthing_config_uses_binary_and_avoids_remote_fallback(
         mocker: Fixture do pytest-mock.
         monkeypatch: Fixture de variáveis de ambiente.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     cfg = tmp_path / "config.xml"
     cfg.write_text(
@@ -1419,11 +1298,6 @@ def test_audit_android_syncthing_empty_stignore_and_push_failure(
         mock_repo_root: Raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch("retrogame_lab.syncthing.get_connected_adb_devices", return_value=["phone-001"])
 
@@ -1443,6 +1317,3 @@ def test_audit_android_syncthing_empty_stignore_and_push_failure(
 
     with pytest.raises(RuntimeError, match="permission denied"):
         apply_android_syncthing_setup(mock_repo_root)
-
-
-

@@ -93,9 +93,14 @@ MANDATORY_IGNORE_PATTERNS: list[str] = [
     "switch/",
 ]
 
-DESKTOP_MEDIA_IGNORE_PATTERNS = ["(?i)/ps3", "(?i)/xbox360", "(?i)/switch"]
+DESKTOP_MEDIA_IGNORE_PATTERNS = [
+    "(?i)/ps3",
+    "(?i)/xbox360",
+    "(?i)/switch",
+    "*.retrogame.json",
+]
 STIGNORE_MEDIA_RULES = [
-    "// Plataformas exclusivas do desktop",
+    "// Plataformas exclusivas do desktop e recibos locais de conversao",
     *DESKTOP_MEDIA_IGNORE_PATTERNS,
 ]
 
@@ -314,9 +319,6 @@ def is_valid_syncthing_device_id(device_id: str | None) -> bool:
 
     Returns:
         True se o identificador for um Device ID válido do Syncthing, False caso contrário.
-
-    Raises:
-        None.
     """
     if not device_id or not isinstance(device_id, str):
         return False
@@ -326,21 +328,15 @@ def is_valid_syncthing_device_id(device_id: str | None) -> bool:
     if len(raw) < 50 or len(raw) > 56:
         return False
 
-    valid_chars = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    valid_chars = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
     return set(raw).issubset(valid_chars)
 
 
 def start_windows_syncthing_daemon() -> bool:
     """Inicia o daemon do Syncthing em segundo plano sem abrir o navegador.
 
-    Args:
-        None.
-
     Returns:
         True se o processo foi iniciado ou já estava ativo, False caso contrário.
-
-    Raises:
-        None.
     """
     if is_windows_syncthing_running():
         return True
@@ -371,14 +367,8 @@ def start_windows_syncthing_daemon() -> bool:
 def find_windows_syncthing_binary() -> Path | None:
     """Localiza o binário syncthing.exe no PATH ou nos diretórios padrão do Windows.
 
-    Args:
-        None.
-
     Returns:
         Path absoluto para o executável syncthing.exe ou None se não encontrado.
-
-    Raises:
-        None.
     """
     which_path = shutil.which("syncthing")
     if which_path:
@@ -396,14 +386,8 @@ def find_windows_syncthing_binary() -> Path | None:
 def is_windows_syncthing_running() -> bool:
     """Verifica se o processo do Syncthing está ativo no Windows.
 
-    Args:
-        None.
-
     Returns:
         True se o processo syncthing.exe estiver rodando, False caso contrário.
-
-    Raises:
-        None.
     """
     try:
         output = subprocess.check_output(
@@ -412,21 +396,16 @@ def is_windows_syncthing_running() -> bool:
             stderr=subprocess.DEVNULL,
         )
         return "syncthing.exe" in output.lower()
-    except Exception:
+    except (OSError, subprocess.SubprocessError) as err:
+        logger.warning("Não foi possível verificar o processo syncthing.exe: %s", err)
         return False
 
 
 def find_windows_syncthing_config() -> Path | None:
     """Localiza o arquivo de configuração config.xml do Syncthing no Windows.
 
-    Args:
-        None.
-
     Returns:
         Path para config.xml se existir, ou None se não encontrado.
-
-    Raises:
-        None.
     """
     configured_dir = os.environ.get("STCONFDIR") or os.environ.get("STHOMEDIR")
     if configured_dir:
@@ -572,6 +551,33 @@ def parse_windows_syncthing_config(
     return api_key, local_device_id, folders, devices
 
 
+def _extract_gui_endpoint(config_path: Path, default: int = 8384) -> tuple[int, bool]:
+    """Extrai porta e flag TLS da GUI/REST configurada no config.xml do Syncthing.
+
+    Args:
+        config_path: Caminho para o arquivo config.xml.
+        default: Porta padrão caso não seja possível extrair.
+
+    Returns:
+        Tupla contendo (porta_tcp, tls_ativo).
+    """
+    port = default
+    use_tls = False
+    try:
+        root = ET.parse(config_path).getroot()
+        gui_elem = root.find(".//gui")
+        if gui_elem is not None:
+            use_tls = gui_elem.get("tls", "false").strip().lower() == "true"
+        addr_elem = root.find(".//gui/address")
+        if addr_elem is not None and addr_elem.text and ":" in addr_elem.text:
+            port_str = addr_elem.text.strip().rsplit(":", 1)[1]
+            if port_str.isdigit():
+                port = int(port_str)
+    except (ET.ParseError, OSError, ValueError) as err:
+        logger.warning("Não foi possível ler porta/TLS da GUI em '%s': %s", config_path, err)
+    return port, use_tls
+
+
 def _extract_gui_port(config_path: Path, default: int = 8384) -> int:
     """Extrai a porta da GUI/REST configurada no config.xml do Syncthing.
 
@@ -581,48 +587,50 @@ def _extract_gui_port(config_path: Path, default: int = 8384) -> int:
 
     Returns:
         Número da porta TCP configurada.
-
-    Raises:
-        None.
     """
-    try:
-        root = ET.parse(config_path).getroot()
-        addr_elem = root.find(".//gui/address")
-        if addr_elem is not None and addr_elem.text and ":" in addr_elem.text:
-            port_str = addr_elem.text.strip().rsplit(":", 1)[1]
-            if port_str.isdigit():
-                return int(port_str)
-    except Exception:
-        pass
-    return default
+    port, _ = _extract_gui_endpoint(config_path, default=default)
+    return port
 
 
 def check_syncthing_rest_api(
     api_key: str | None,
     port: int = 8384,
+    use_tls: bool = False,
 ) -> dict[str, Any] | None:
     """Testa a conectividade com a API REST do Syncthing.
 
     Args:
         api_key: Chave de API da GUI do Syncthing.
         port: Porta de escuta da GUI/API (padrão 8384).
+        use_tls: Se True, consulta via HTTPS (aceitando certificado local autoassinado).
 
     Returns:
         Dicionário com o estado do sistema se acessível, ou None em caso de falha.
-
-    Raises:
-        None.
     """
     if not api_key:
         return None
 
-    url = f"http://127.0.0.1:{port}/rest/system/status"
+    scheme = "https" if use_tls else "http"
+    url = f"{scheme}://127.0.0.1:{port}/rest/system/status"
     req = urllib.request.Request(url, headers={"X-API-Key": api_key})
+    ssl_ctx = None
+    if use_tls:
+        ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ssl_ctx.check_hostname = False
+        ssl_ctx.verify_mode = ssl.CERT_NONE
     try:
-        with urllib.request.urlopen(req, timeout=2.0) as resp:
+        with urllib.request.urlopen(req, timeout=2.0, context=ssl_ctx) as resp:
             if resp.status == 200:
                 return cast(dict[str, Any], json.loads(resp.read().decode("utf-8")))
-    except Exception:
+    except (
+        urllib.error.URLError,
+        OSError,
+        http.client.HTTPException,
+        json.JSONDecodeError,
+        UnicodeError,
+        ssl.SSLError,
+    ) as err:
+        logger.debug("Falha ao consultar API REST local do Syncthing (%s): %s", url, err)
         return None
     return None
 
@@ -713,9 +721,6 @@ def audit_windows_syncthing(repo_root: Path) -> tuple[list[ValidationItem], dict
 
     Returns:
         Tupla com lista de itens de validação e dicionário de metadados coletados.
-
-    Raises:
-        None.
     """
     items: list[ValidationItem] = []
     meta: dict[str, Any] = {
@@ -772,7 +777,9 @@ def audit_windows_syncthing(repo_root: Path) -> tuple[list[ValidationItem], dict
                 category="Processo",
                 status=ValidationStatus.WARNING,
                 message="Syncthing não está em execução no Windows.",
-                details="Inicie com 'Start-Process syncthing -ArgumentList -no-browser'.",
+                details=(
+                    'Inicie com \'Start-Process syncthing -ArgumentList "serve", "--no-browser"\'.'
+                ),
             )
         )
 
@@ -802,10 +809,14 @@ def audit_windows_syncthing(repo_root: Path) -> tuple[list[ValidationItem], dict
             folders_by_id = {f.id: f for f in folders}
 
             # 4. API REST
-            gui_port = _extract_gui_port(cfg_path)
+            gui_port, gui_tls = _extract_gui_endpoint(cfg_path)
             if api_key:
                 if running:
-                    api_resp = check_syncthing_rest_api(api_key, port=gui_port)
+                    api_resp = (
+                        check_syncthing_rest_api(api_key, port=gui_port, use_tls=True)
+                        if gui_tls
+                        else check_syncthing_rest_api(api_key, port=gui_port)
+                    )
                     meta["api_status"] = api_resp
                     if api_resp:
                         uptime_s = api_resp.get("uptime", 0)
@@ -846,7 +857,7 @@ def audit_windows_syncthing(repo_root: Path) -> tuple[list[ValidationItem], dict
                     )
                 )
 
-        except Exception as err:
+        except (ET.ParseError, OSError, ValueError) as err:
             items.append(
                 ValidationItem(
                     target="Windows",
@@ -1018,9 +1029,6 @@ def run_adb_command(args: list[str], device_id: str = "") -> tuple[int, str, str
 
     Returns:
         Tupla com (exit_code, stdout, stderr).
-
-    Raises:
-        None.
     """
     cmd = ["adb"]
     if device_id:
@@ -1048,14 +1056,8 @@ def run_adb_command(args: list[str], device_id: str = "") -> tuple[int, str, str
 def get_connected_adb_devices() -> list[str]:
     """Retorna lista de identificadores de dispositivos Android autorizados via ADB.
 
-    Args:
-        None.
-
     Returns:
         Lista de strings com os IDs dos dispositivos conectados.
-
-    Raises:
-        None.
     """
     code, stdout, _ = run_adb_command(["devices"])
     if code != 0:
@@ -1111,9 +1113,7 @@ class _AndroidSyncthingApi:
         self._connection = connection
         self._api_key = api_key
 
-    def request(
-        self, method: str, endpoint: str, data: dict[str, Any] | None = None
-    ) -> Any:
+    def request(self, method: str, endpoint: str, data: dict[str, Any] | None = None) -> Any:
         """Consulta ou atualiza a configuração do daemon Android.
 
         Args:
@@ -1265,7 +1265,6 @@ def audit_android_syncthing(
 
     Returns:
         Tupla com lista de itens de validação e dicionário de metadados do Android.
-
     """
     items: list[ValidationItem] = []
     meta: dict[str, Any] = {
@@ -1367,7 +1366,7 @@ def audit_android_syncthing(
                     category="Permissões",
                     status=ValidationStatus.WARNING,
                     message=f"Permissão de acesso total a arquivos ausente em {installed_pkg}.",
-                    details=f"Conceda com: adb appops set {installed_pkg} "
+                    details=f"Conceda com: adb shell appops set {installed_pkg} "
                     "MANAGE_EXTERNAL_STORAGE allow",
                 )
             )
@@ -1618,9 +1617,7 @@ def apply_windows_syncthing_config(
 
     tree = ET.parse(cfg_path)
     root = tree.getroot()
-    existing_devices = {
-        element.get("id") for element in root.findall("./device")
-    }
+    existing_devices = {element.get("id") for element in root.findall("./device")}
     if local_device_id and local_device_id not in existing_devices:
         ET.SubElement(root, "device", {"id": local_device_id})
         existing_devices.add(local_device_id)
@@ -1646,11 +1643,7 @@ def apply_windows_syncthing_config(
             actions.append(f"Atualizado data/{key}/.stignore com regras obrigatórias")
 
     # Se informado um ID de Android e for um Syncthing Device ID válido
-    if (
-        android_device_id
-        and pairing
-        and android_device_id not in existing_devices
-    ):
+    if android_device_id and pairing and android_device_id not in existing_devices:
         new_dev = ET.SubElement(
             root,
             "device",
@@ -1778,8 +1771,8 @@ def _android_folder_updates(
     for key, spec in SYNCTHING_MANAGED_FOLDERS.items():
         folder_id = folder_ids[key]
         target_path = spec["android_path"]
-        for current_id, current in folders.items():
-            current_path = current.get("path")
+        for current_id, existing_folder in folders.items():
+            current_path = existing_folder.get("path")
             if not isinstance(current_path, str):
                 raise RuntimeError(f"A pasta Android '{current_id}' não tem caminho válido.")
             same_path = posixpath.normpath(current_path) == target_path
@@ -1870,9 +1863,7 @@ def _prepare_android_syncthing_files(repo_root: Path, target_device: str) -> lis
         with tempfile.TemporaryDirectory(dir=scratch) as temporary:
             local_ignore = Path(temporary) / ".stignore"
             local_ignore.write_text(merged, encoding="utf-8", newline="\n")
-            code, _, err = run_adb_command(
-                ["push", str(local_ignore), ignore_path], target_device
-            )
+            code, _, err = run_adb_command(["push", str(local_ignore), ignore_path], target_device)
         if code != 0:
             raise RuntimeError(f"Não foi possível enviar {ignore_path} ao Android: {err.strip()}")
         actions.append(f"Enviado .stignore com regras obrigatórias para {ignore_path}")
@@ -1885,10 +1876,14 @@ def _prepare_android_syncthing_files(repo_root: Path, target_device: str) -> lis
         if f"package:{package}" not in pm_out.splitlines():
             continue
         commands = (
-            (["shell", "appops", "set", package, "MANAGE_EXTERNAL_STORAGE", "allow"],
-             f"Concedida permissão MANAGE_EXTERNAL_STORAGE para {package}"),
-            (["shell", "dumpsys", "deviceidle", "whitelist", f"+{package}"],
-             "Syncthing inserido na whitelist de economia de bateria (Doze Mode)"),
+            (
+                ["shell", "appops", "set", package, "MANAGE_EXTERNAL_STORAGE", "allow"],
+                f"Concedida permissão MANAGE_EXTERNAL_STORAGE para {package}",
+            ),
+            (
+                ["shell", "dumpsys", "deviceidle", "whitelist", f"+{package}"],
+                "Syncthing inserido na whitelist de economia de bateria (Doze Mode)",
+            ),
         )
         for command, message in commands:
             code, _, err = run_adb_command(command, target_device)
@@ -1936,12 +1931,16 @@ def apply_android_syncthing_setup(
         updates = _android_folder_updates(folders, windows_setup.folder_ids, windows_id)
         actions = _prepare_android_syncthing_files(repo_root, target_device)
         if windows_id not in devices:
-            api.request("POST", "/rest/config/devices", {
-                "deviceID": windows_id,
-                "name": "PC-Windows",
-                "addresses": ["dynamic"],
-                "autoAcceptFolders": False,
-            })
+            api.request(
+                "POST",
+                "/rest/config/devices",
+                {
+                    "deviceID": windows_id,
+                    "name": "PC-Windows",
+                    "addresses": ["dynamic"],
+                    "autoAcceptFolders": False,
+                },
+            )
         for method, endpoint, changes in updates:
             api.request(method, endpoint, changes)
 
@@ -1971,11 +1970,6 @@ def render_syncthing_report(
         report: Instância de SyncthingValidationReport a ser exibida.
         console: Instância do Console do Rich (se None, utiliza padrão).
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     c = console or Console()
 
