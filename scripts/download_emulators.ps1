@@ -178,7 +178,7 @@ function Save-InstalledVersionEntry {
     )
 
     $Manifest = Get-InstalledVersionsManifest
-    $Now = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    $Now = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
     if ($Manifest.PSObject.Properties[$EmuKey]) {
         $Manifest.$EmuKey.version = $VersionString
@@ -213,6 +213,7 @@ Write-Host "=== RetroGame Lab: Gerenciador de Emuladores e Atualizações ===" -
 
 # 2. Resolução Dinâmica de Metadados Remotos
 $RemoteCatalog = [ordered]@{}
+$MetadataFailures = @()
 
 Write-Host "`n>>> Consultando repositórios e buildbots oficiais..." -ForegroundColor Cyan
 
@@ -329,12 +330,17 @@ foreach ($Emu in $Emulators) {
 
             "retroarch" {
                 $RaRelease = Invoke-RestMethod -Uri "https://api.github.com/repos/libretro/RetroArch/releases/latest" -Headers $Headers
-                $RemoteVer = if ($RaRelease.tag_name) { $RaRelease.tag_name } else { "stable" }
+                $RemoteVer = if ($RaRelease.tag_name) { $RaRelease.tag_name } else { "nightly" }
+                $RaUrl = if ($RaRelease.tag_name -match '^v?(\d+\.\d+\.\d+)$') {
+                    "https://buildbot.libretro.com/stable/$($Matches[1])/windows/x86_64/RetroArch.7z"
+                } else {
+                    "https://buildbot.libretro.com/nightly/windows/x86_64/RetroArch.7z"
+                }
                 $RemoteCatalog[$EmuName] = [ordered]@{
                     Name = "RetroArch (SNES/N64/2D)"
                     RemoteVersion = $RemoteVer
                     InstalledVersion = $InstalledVer
-                    Url = "https://buildbot.libretro.com/nightly/windows/x86_64/RetroArch.7z"
+                    Url = $RaUrl
                     Archive = "retroarch.7z"
                     Type = "7z"
                     ExistingExe = $ExistingExe
@@ -406,8 +412,13 @@ foreach ($Emu in $Emulators) {
                 }
             }
         }
+        if ($RemoteCatalog.Contains($EmuName) -and -not $RemoteCatalog[$EmuName].Url) {
+            $RemoteCatalog.Remove($EmuName)
+            throw "URL de download ausente nos metadados remotos de '$EmuName'."
+        }
     } catch {
         Write-Warning "Falha ao obter metadados de '$EmuName': $($_.Exception.Message)"
+        $MetadataFailures += $EmuName
     }
 }
 
@@ -415,6 +426,7 @@ foreach ($Emu in $Emulators) {
 Write-Host "`nStatus Comparativo de Versões:" -ForegroundColor Cyan
 $Report = @()
 $UpdatesAvailable = 0
+$PendingInstall = 0
 
 foreach ($Key in $RemoteCatalog.Keys) {
     $Info = $RemoteCatalog[$Key]
@@ -424,9 +436,11 @@ foreach ($Key in $RemoteCatalog.Keys) {
     if (-not $Info.ExistingExe) {
         $Status = "Não Instalado"
         $NeedsWork = $true
+        $PendingInstall++
     } elseif ($Info.InstalledVersion -eq "instalado (versão não registrada)") {
         $Status = "Versão instalada desconhecida"
         $NeedsWork = $true
+        $PendingInstall++
     } elseif ($Info.InstalledVersion -ne $Info.RemoteVersion) {
         $Status = "Atualização Disponível"
         $NeedsWork = $true
@@ -448,9 +462,15 @@ $Report | Format-Table -AutoSize | Out-String | Write-Host -ForegroundColor Gray
 
 # Se foi solicitado apenas checagem, exibe orientações e encerra
 if ($CheckOnly) {
+    if ($MetadataFailures.Count -gt 0) {
+        Write-Error "Não foi possível consultar metadados remotos de: $($MetadataFailures -join ', ')"
+    }
     if ($UpdatesAvailable -gt 0) {
         Write-Host "Há $UpdatesAvailable emulador(es) com atualização disponível!" -ForegroundColor Yellow
         Write-Host "Para atualizar, execute: .\retrogame update-emulators`n" -ForegroundColor Cyan
+    } elseif ($PendingInstall -gt 0) {
+        Write-Host "Há $PendingInstall emulador(es) pendente(s) de instalação ou registro de versão." -ForegroundColor Yellow
+        Write-Host "Para provisionar, execute: .\retrogame download-emulators`n" -ForegroundColor Cyan
     } else {
         Write-Host "Todos os emuladores instalados estão na versão mais recente homologada.`n" -ForegroundColor Green
     }
@@ -525,15 +545,30 @@ foreach ($EmuName in $RemoteCatalog.Keys) {
             Install-StagedFiles -Stage $Stage -Destination $TargetFolder -Backup $Backup
 
             # Marcadores de portabilidade e ações específicas
+            $TplConfigDir = Join-Path $BaseDir "templates\config"
             if ($EmuName -in @("duckstation", "pcsx2", "dolphin", "xenia", "rpcs3")) {
                 New-Item -ItemType File -Path (Join-Path $TargetFolder "portable.txt") -Force | Out-Null
                 if ($EmuName -eq "dolphin") {
                     $DolphinUserCfg = Join-Path $TargetFolder "User\Config"
                     if (-not (Test-Path $DolphinUserCfg)) { New-Item -ItemType Directory -Path $DolphinUserCfg -Force | Out-Null }
-                    $DolphinTpl = Join-Path $BaseDir "templates\config\Dolphin.ini"
+                    $DolphinTpl = Join-Path $TplConfigDir "Dolphin.ini"
                     $DolphinIniDest = Join-Path $DolphinUserCfg "Dolphin.ini"
                     if ((Test-Path $DolphinTpl) -and (-not (Test-Path $DolphinIniDest) -or $ForceTemplates)) {
                         Copy-Item $DolphinTpl $DolphinIniDest -Force
+                    }
+                } elseif ($EmuName -eq "duckstation") {
+                    $DuckTpl = Join-Path $TplConfigDir "duckstation_settings.ini"
+                    $DuckDest = Join-Path $TargetFolder "settings.ini"
+                    if ((Test-Path $DuckTpl) -and (-not (Test-Path $DuckDest) -or $ForceTemplates)) {
+                        Copy-Item $DuckTpl $DuckDest -Force
+                    }
+                } elseif ($EmuName -eq "pcsx2") {
+                    $Pcsx2Inis = Join-Path $TargetFolder "inis"
+                    if (-not (Test-Path $Pcsx2Inis)) { New-Item -ItemType Directory -Path $Pcsx2Inis -Force | Out-Null }
+                    $Pcsx2Tpl = Join-Path $TplConfigDir "PCSX2.ini"
+                    $Pcsx2Dest = Join-Path $Pcsx2Inis "PCSX2.ini"
+                    if ((Test-Path $Pcsx2Tpl) -and (-not (Test-Path $Pcsx2Dest) -or $ForceTemplates)) {
+                        Copy-Item $Pcsx2Tpl $Pcsx2Dest -Force
                     }
                 }
             } elseif ($EmuName -eq "ryujinx") {
@@ -542,7 +577,25 @@ foreach ($EmuName in $RemoteCatalog.Keys) {
             } elseif ($EmuName -eq "ppsspp") {
                 $PpssppMemstick = Join-Path $TargetFolder "memstick"
                 New-Item -ItemType Directory -Path $PpssppMemstick -Force | Out-Null
+            } elseif ($EmuName -eq "flycast") {
+                $FlycastTpl = Join-Path $TplConfigDir "emu.cfg"
+                $FlycastDest = Join-Path $TargetFolder "emu.cfg"
+                if ((Test-Path $FlycastTpl) -and (-not (Test-Path $FlycastDest) -or $ForceTemplates)) {
+                    Copy-Item $FlycastTpl $FlycastDest -Force
+                }
             } elseif ($EmuName -eq "retroarch") {
+                $RaTpl = Join-Path $TplConfigDir "retroarch.cfg"
+                $RaDest = Join-Path $TargetFolder "retroarch.cfg"
+                if ((Test-Path $RaTpl) -and (-not (Test-Path $RaDest) -or $ForceTemplates)) {
+                    Copy-Item $RaTpl $RaDest -Force
+                }
+                $N64Tpl = Join-Path $TplConfigDir "Mupen64Plus-Next.cfg"
+                $N64Dir = Join-Path $TargetFolder "config\Mupen64Plus-Next"
+                $N64Dest = Join-Path $N64Dir "Mupen64Plus-Next.cfg"
+                if ((Test-Path $N64Tpl) -and (-not (Test-Path $N64Dest) -or $ForceTemplates)) {
+                    New-Item -ItemType Directory -Path $N64Dir -Force | Out-Null
+                    Copy-Item $N64Tpl $N64Dest -Force
+                }
                 Install-RetroArchCores -RetroArchFolder $TargetFolder -ForceDownload:$Force
             }
         }

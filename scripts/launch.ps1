@@ -37,12 +37,19 @@ $ResolvedRom = (Resolve-Path $RomPath).Path
 # 0. Trava de Pré-Voo e Segurança Ativa: Normalização mandatória de nomenclatura (minúsculas, sem espaços/especiais)
 $RomItem = Get-Item $ResolvedRom
 $RomLeaf = $RomItem.Name
-if ($RomLeaf -match "[\s'""`~^!?\:;*<>|#]" -or $RomLeaf -cne $RomLeaf.ToLower()) {
+$InvalidNamePattern = '[\s''"`~^!?\:;*<>|#]'
+$InvalidCharPattern = '[''"`~^!?\:;*<>|#]'
+if ($RomLeaf -match $InvalidNamePattern -or $RomLeaf -cne $RomLeaf.ToLower()) {
     if ($RomItem.Extension -in @('.cue', '.gdi', '.bin')) {
         throw "Mídia composta não pode ser renomeada isoladamente: $ResolvedRom. Converta o conjunto antes de lançar."
     }
     $SaveDir = Join-Path $DataDir "saves\$Platform"
-    $PotentialSaves = if (Test-Path $SaveDir) { Get-ChildItem -LiteralPath $SaveDir -File -Recurse }
+    $PotentialSaves = if (Test-Path $SaveDir) {
+        Get-ChildItem -LiteralPath $SaveDir -File -Recurse | Where-Object {
+            $Rel = [System.IO.Path]::GetRelativePath($SaveDir, $_.FullName)
+            -not (($Rel -split '[\\/]') | Where-Object { $_.StartsWith('.') })
+        }
+    }
     if ($PotentialSaves | Where-Object { $Platform -notin @('snes', 'n64') -or $_.BaseName -ieq $RomItem.BaseName }) {
         throw "ROM possui save associado: preserve o nome ou migre ROM e save juntos após fazer backup."
     }
@@ -50,10 +57,13 @@ if ($RomLeaf -match "[\s'""`~^!?\:;*<>|#]" -or $RomLeaf -cne $RomLeaf.ToLower())
     $Ext = [System.IO.Path]::GetExtension($RomLeaf).ToLower()
 
     # Limpeza de caracteres especiais e conversão de espaços para sublinhado
-    $CleanStem = $Stem -replace "['""`~^!?\:;*<>|#]", ""
+    $CleanStem = $Stem -replace $InvalidCharPattern, ""
     $CleanStem = $CleanStem -replace "\s+", "_"
     $CleanStem = $CleanStem -replace "_+", "_"
     $CleanStem = $CleanStem.Trim("_")
+    if (-not $CleanStem) {
+        $CleanStem = "unnamed"
+    }
 
     $NewLeaf = "$CleanStem$Ext"
     $NewRomPath = Join-Path $RomItem.DirectoryName $NewLeaf
@@ -129,28 +139,32 @@ switch ($Platform) {
         $ArgList += @("--", $ResolvedRom)
     }
     "psp" {
-        $PpssppBin = Get-ChildItem -Path (Join-Path $BinDir "ppsspp") -Filter "PPSSPP*.exe" -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notmatch "updater|setup|unins" } |
-            Select-Object -First 1
-        if (-not $PpssppBin) {
-            $Emulator = Join-Path $BinDir "ppsspp\PPSSPPWindows64.exe"
+        $PreferredPpsspp = Join-Path $BinDir "ppsspp\PPSSPPWindows64.exe"
+        if (Test-Path -LiteralPath $PreferredPpsspp) {
+            $Emulator = $PreferredPpsspp
         } else {
-            $Emulator = $PpssppBin.FullName
+            $PpssppBin = Get-ChildItem -Path (Join-Path $BinDir "ppsspp") -Filter "PPSSPP*.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "updater|setup|unins" } |
+                Sort-Object { $_.Name -notmatch "64" }, Name |
+                Select-Object -First 1
+            $Emulator = if ($PpssppBin) { $PpssppBin.FullName } else { $PreferredPpsspp }
         }
         $ArgList += $ResolvedRom
         if ($IsFullscreen) { $ArgList += "--fullscreen" }
     }
     "gc" {
-        $DolphinBin = Get-ChildItem -Path (Join-Path $BinDir "dolphin") -Filter "Dolphin*.exe" -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notmatch "updater|setup|unins" } |
-            Select-Object -First 1
-        if (-not $DolphinBin) {
-            $Emulator = Join-Path $BinDir "dolphin\Dolphin.exe"
+        $PreferredDolphin = Join-Path $BinDir "dolphin\Dolphin.exe"
+        if (Test-Path -LiteralPath $PreferredDolphin) {
+            $Emulator = $PreferredDolphin
         } else {
-            $Emulator = $DolphinBin.FullName
+            $DolphinBin = Get-ChildItem -Path (Join-Path $BinDir "dolphin") -Filter "Dolphin*.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "updater|setup|unins|tool|nogui" } |
+                Sort-Object Name |
+                Select-Object -First 1
+            $Emulator = if ($DolphinBin) { $DolphinBin.FullName } else { $PreferredDolphin }
         }
-        # Dolphin inicia fullscreen via configuração em Dolphin.ini; flag CLI -b encerra ao sair
-        $ArgList += @("-b", "-e", $ResolvedRom)
+        $DolphinFullscreen = if ($IsFullscreen) { "True" } else { "False" }
+        $ArgList += @("-b", "-C", "Dolphin.Display.Fullscreen=$DolphinFullscreen", "-e", $ResolvedRom)
     }
     "dc" {
         $FlycastBin = Get-ChildItem -Path (Join-Path $BinDir "flycast") -Filter "flycast*.exe" -ErrorAction SilentlyContinue |
@@ -165,15 +179,18 @@ switch ($Platform) {
         if ($IsFullscreen) { $ArgList += "--fullscreen" }
     }
     "wii" {
-        $DolphinBin = Get-ChildItem -Path (Join-Path $BinDir "dolphin") -Filter "Dolphin*.exe" -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notmatch "updater|setup|unins" } |
-            Select-Object -First 1
-        if (-not $DolphinBin) {
-            $Emulator = Join-Path $BinDir "dolphin\Dolphin.exe"
+        $PreferredDolphin = Join-Path $BinDir "dolphin\Dolphin.exe"
+        if (Test-Path -LiteralPath $PreferredDolphin) {
+            $Emulator = $PreferredDolphin
         } else {
-            $Emulator = $DolphinBin.FullName
+            $DolphinBin = Get-ChildItem -Path (Join-Path $BinDir "dolphin") -Filter "Dolphin*.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "updater|setup|unins|tool|nogui" } |
+                Sort-Object Name |
+                Select-Object -First 1
+            $Emulator = if ($DolphinBin) { $DolphinBin.FullName } else { $PreferredDolphin }
         }
-        $ArgList += @("-b", "-e", $ResolvedRom)
+        $DolphinFullscreen = if ($IsFullscreen) { "True" } else { "False" }
+        $ArgList += @("-b", "-C", "Dolphin.Display.Fullscreen=$DolphinFullscreen", "-e", $ResolvedRom)
     }
     "n64" {
         $Emulator = Join-Path $BinDir "retroarch\retroarch.exe"
@@ -236,23 +253,30 @@ switch ($Platform) {
 }
 
 # 2. Detecção Dinâmica de GPU (dGPU vs iGPU)
-if (-not (Test-Path "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences")) {
-    New-Item -Path "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Force | Out-Null
+$GpuRegPath = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
+if (-not (Test-Path $GpuRegPath)) {
+    New-Item -Path $GpuRegPath -Force | Out-Null
 }
 
-$ApplyDgpu = $false
+$GpuPrefValue = $null
 if ($GpuMode -eq "dgpu") {
-    $ApplyDgpu = $true
+    $GpuPrefValue = "GpuPreference=2;"
+} elseif ($GpuMode -eq "igpu") {
+    $GpuPrefValue = "GpuPreference=1;"
 } elseif ($GpuMode -eq "auto") {
     $Gpus = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue
     if ($Gpus | Where-Object { $_.Name -match "NVIDIA|Radeon RX|Intel Arc|GeForce" }) {
-        $ApplyDgpu = $true
+        $GpuPrefValue = "GpuPreference=2;"
     }
 }
 
-if ($ApplyDgpu -and (Test-Path $Emulator)) {
-    Set-ItemProperty -Path "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences" -Name (Resolve-Path $Emulator).Path -Value "GpuPreference=2;" -ErrorAction SilentlyContinue
-    Write-Host ">>> GPU de Alto Desempenho (dGPU) ativada para o processo." -ForegroundColor Gray
+if ($GpuPrefValue -and (Test-Path $Emulator)) {
+    Set-ItemProperty -Path $GpuRegPath -Name (Resolve-Path $Emulator).Path -Value $GpuPrefValue -ErrorAction SilentlyContinue
+    if ($GpuPrefValue -eq "GpuPreference=2;") {
+        Write-Host ">>> GPU de Alto Desempenho (dGPU) ativada para o processo." -ForegroundColor Gray
+    } else {
+        Write-Host ">>> GPU Integrada (iGPU / Economia de Energia) selecionada para o processo." -ForegroundColor Gray
+    }
 }
 
 # 3. Execução com Isolamento de CWD e Afinidade Protegida de CPU
