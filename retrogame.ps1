@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Orquestrador e CLI Unificada do RetroGame Lab no Windows.
 .DESCRIPTION
@@ -43,11 +43,11 @@ function Show-Help {
     Write-Host "  ps2-card        Mostra ou aplica a configuração de cartões por jogo no PCSX2"
     Write-Host "                  Ex.: .\retrogame ps2-card [--rom <arquivo>] [--apply]"
     Write-Host "  audit           Audita integridade de BIOS, formatos de ROMs e regras de saves"
-    Write-Host "                  Ex.: .\retrogame audit [--json]"
-    Write-Host "  sanitize        Higieniza nomes de ROMs e saves (remove espaços e caracteres especiais)"
+    Write-Host "                  Ex.: .\retrogame audit [--json] [--strict]"
+    Write-Host "  sanitize        Higieniza nomes de ROMs preservando saves nativos e mídias compostas"
     Write-Host "                  Ex.: .\retrogame sanitize [--apply]"
     Write-Host "  import-rom      Ingere e higieniza uma nova ROM para a biblioteca canônica"
-    Write-Host "                  Ex.: .\retrogame import-rom c:\temp\jogo.bin -p ps1"
+    Write-Host "                  Ex.: .\retrogame import-rom data\temp\jogo.chd -p ps1"
     Write-Host "  fetch-roms      Busca e ingere interativamente ROMs de preservação (todas as plataformas)"
     Write-Host "                  Ex.: .\retrogame fetch-roms -p ps1 [-q crash] [-i colecao]"
     Write-Host "  fetch-snes      Atalho direto para busca interativa em SNES (No-Intro)"
@@ -64,7 +64,7 @@ function Show-Help {
     Write-Host "                  Ex.: .\retrogame fetch-dc [-q sonic]"
     Write-Host "  fetch-wii       Atalho direto para busca interativa em Nintendo Wii (Redump RVZ)"
     Write-Host "                  Ex.: .\retrogame fetch-wii [-q mario]"
-    Write-Host "  fetch-n64       Atalho direto para busca interativa em Nintendo 64 (No-Intro)"
+    Write-Host "  fetch-n64       Atalho direto para busca interativa em Nintendo 64 (TOSEC)"
     Write-Host "                  Ex.: .\retrogame fetch-n64 [-q zelda]"
     Write-Host "  fetch-ps3       Atalho direto para busca em PlayStation 3 (Windows-only)"
     Write-Host "                  Ex.: .\retrogame fetch-ps3 [-q uncharted]"
@@ -113,8 +113,12 @@ switch -Regex ($Command.ToLower()) {
     "^fetch$" {
         if ($RemainingArgs.Count -gt 0 -and $RemainingArgs[0] -match "^(snes|ps1|ps2|psp|gc|dc|wii|n64|ps3|xbox360|switch)$") {
             $Plat = $RemainingArgs[0]
-            $QueryArgs = if ($RemainingArgs.Count -gt 1) { @("-q", ($RemainingArgs[1..($RemainingArgs.Count - 1)] -join " ")) } else { @() }
-            & uv run retrogame-lab fetch-roms -p $Plat @QueryArgs
+            $ExtraArgs = if ($RemainingArgs.Count -gt 1) { @($RemainingArgs[1..($RemainingArgs.Count - 1)]) } else { @() }
+            if ($ExtraArgs.Count -gt 0 -and -not $ExtraArgs[0].StartsWith("-")) {
+                & uv run retrogame-lab fetch-roms -p $Plat -q ($ExtraArgs -join " ")
+            } else {
+                & uv run retrogame-lab fetch-roms -p $Plat @ExtraArgs
+            }
         } else {
             & uv run retrogame-lab fetch-roms @RemainingArgs
         }
