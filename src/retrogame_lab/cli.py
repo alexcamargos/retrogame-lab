@@ -37,12 +37,12 @@ from retrogame_lab.syncthing import (
 # Configuração de encoding UTF-8 resiliente para Windows
 reconfig_stdout = getattr(sys.stdout, "reconfigure", None)
 if callable(reconfig_stdout):
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(OSError, ValueError, AttributeError):
         reconfig_stdout(encoding="utf-8")
 
 reconfig_stderr = getattr(sys.stderr, "reconfigure", None)
 if callable(reconfig_stderr):
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(OSError, ValueError, AttributeError):
         reconfig_stderr(encoding="utf-8")
 
 app = typer.Typer(
@@ -55,33 +55,13 @@ console = Console(highlight=False)
 
 @app.command()
 def version() -> None:
-    """Exibe a versão instalada do pacote RetroGame Lab.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Exibe a versão instalada do pacote RetroGame Lab."""
     console.print(f"[bold cyan]RetroGame Lab[/bold cyan] versão [green]{__version__}[/green]")
 
 
 @app.command()
 def info() -> None:
-    """Exibe informações sobre a topologia de diretórios e plataformas suportadas.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Exibe informações sobre a topologia de diretórios e plataformas suportadas."""
     try:
         root = find_repo_root()
         console.print(f"[bold green]Raiz do repositório:[/bold green] {root}")
@@ -138,6 +118,10 @@ def audit(
             help="Executa auditoria completa de todos os subsistemas (comportamento padrão).",
         ),
     ] = True,
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Retorna código 1 também para avisos."),
+    ] = False,
 ) -> None:
     """Audita a integridade de BIOS, ROMs e regras de salvamento no repositório.
 
@@ -145,12 +129,10 @@ def audit(
         repo_path: Caminho opcional para a raiz do repositório.
         json_output: Se True, formata a saída como documento JSON.
         full: Se True, realiza a auditoria completa de todos os subsistemas.
-
-    Returns:
-        None.
+        strict: Considera avisos impeditivos para o código de saída.
 
     Raises:
-        typer.Exit: Se erros impeditivos (Severity.ERROR) forem detectados (código 1).
+        typer.Exit: Se houver erro ou se o modo estrito encontrar um aviso.
     """
     try:
         resolved_root = repo_path or find_repo_root()
@@ -160,6 +142,7 @@ def audit(
 
     _ = full
     report = run_full_audit(resolved_root)
+    fails_on_warnings = strict and report.has_warnings
 
     if json_output:
         data = {
@@ -197,10 +180,11 @@ def audit(
                 ],
             },
             "has_errors": report.has_errors,
+            "has_warnings": report.has_warnings,
             "total_issues": report.total_issues,
         }
         print(json.dumps(data, indent=2, ensure_ascii=False))
-        if report.has_errors:
+        if report.has_errors or fails_on_warnings:
             raise typer.Exit(code=1)
         return
 
@@ -258,8 +242,13 @@ def audit(
             "[bold red]Auditoria concluída com erros críticos que exigem correção.[/bold red]\n"
         )
         raise typer.Exit(code=1)
+    elif fails_on_warnings:
+        console.print("[bold red]A auditoria em modo estrito encontrou avisos.[/bold red]\n")
+        raise typer.Exit(code=1)
+    elif report.has_warnings:
+        console.print("[bold yellow]Auditoria concluída com avisos.[/bold yellow]\n")
     else:
-        console.print("[bold yellow]Auditoria concluída com avisos informativos.[/bold yellow]\n")
+        console.print("[bold blue]Auditoria concluída com informações.[/bold blue]\n")
 
 
 @app.command()
@@ -280,16 +269,14 @@ def sanitize(
         ),
     ] = True,
 ) -> None:
-    """Higieniza nomes de ROMs e saves substituindo espaços por '_' e removendo aspas.
+    """Higieniza nomes de ROMs substituindo espaços por '_' e removendo caracteres especiais.
 
-    Garante conformidade para compatibilidade perfeita com scripts, CLI e Android.
+    Preserva saves nativos, arquivos ocultos e mídias compostas (.cue/.gdi/.bin),
+    garantindo compatibilidade com scripts, CLI e Android.
 
     Args:
         target_path: Caminho opcional do diretório a sanitizar.
         dry_run: Se True, apenas simula as alterações sem renomear fisicamente.
-
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se o diretório alvo não for encontrado.
@@ -308,9 +295,7 @@ def sanitize(
     mode_label = (
         "[yellow](Simulação - Dry Run)[/yellow]" if dry_run else "[green](Execução Real)[/green]"
     )
-    console.print(
-        f"\n[bold cyan]=== Higienização de Nomes de ROMs e Saves {mode_label} ===[/bold cyan]\n"
-    )
+    console.print(f"\n[bold cyan]=== Higienização de Nomes de ROMs {mode_label} ===[/bold cyan]\n")
     console.print(f"Diretório alvo: [white]{scan_dir}[/white]\n")
 
     with warnings.catch_warnings(record=True) as notices:
@@ -391,8 +376,6 @@ def import_rom_cmd(
         platform: Código da plataforma alvo.
         move: Se True, move o arquivo de origem.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se houver erro de validação ou arquivo inexistente (código 1).
@@ -442,7 +425,7 @@ def import_rom_cmd(
                 f"ROM importada e higienizada com sucesso:\n"
                 f"[cyan]Destino:[/cyan] [bold white]{rel_dest}[/bold white]\n"
             )
-    except (ValueError, FileExistsError, FileNotFoundError, IsADirectoryError) as err:
+    except (ValueError, OSError) as err:
         console.print(f"[bold red]Erro de Ingestão:[/bold red] {err}")
         raise typer.Exit(code=1) from err
 
@@ -459,8 +442,6 @@ def _run_fetch_platform(
         query: Termo opcional para pré-filtrar títulos.
         identifier: Identificador alternativo da coleção no Internet Archive.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se a plataforma for inválida.
@@ -520,8 +501,6 @@ def fetch_roms_cmd(
         query: Termo opcional para pré-filtrar títulos.
         identifier: Identificador alternativo da coleção no Internet Archive.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se a plataforma for inválida.
@@ -567,7 +546,7 @@ for _plat_code, _plat_desc in (
     ("gc", "Atalho direto: busca, seleciona e ingere jogos de GameCube do acervo Redump RVZ."),
     ("dc", "Atalho direto: busca, seleciona e ingere jogos de Dreamcast do acervo Redump CHD."),
     ("wii", "Atalho direto: busca, seleciona e ingere jogos de Nintendo Wii do acervo RVZ."),
-    ("n64", "Atalho direto: busca, seleciona e ingere jogos de Nintendo 64 do acervo No-Intro."),
+    ("n64", "Atalho direto: busca, seleciona e ingere jogos de Nintendo 64 do acervo TOSEC."),
     ("ps3", "Atalho direto: busca, seleciona e ingere jogos de PlayStation 3 (Windows-only)."),
     ("xbox360", "Atalho direto: busca, seleciona e ingere jogos de Xbox 360 (Windows-only)."),
     ("switch", "Atalho direto: busca, seleciona e ingere jogos de Nintendo Switch (Windows-only)."),
@@ -616,15 +595,20 @@ def bootstrap(
             help="Baixa e provisiona automaticamente as versões portáteis oficiais em bin/.",
         ),
     ] = False,
+    force_templates: Annotated[
+        bool,
+        typer.Option(
+            "--force-templates",
+            help="Sobrescreve arquivos de configuração existentes com os templates canônicos.",
+        ),
+    ] = False,
 ) -> None:
     """Executa o provisionamento de diretórios, templates e runtimes via PowerShell.
 
     Args:
         skip_winget: Se True, omite a etapa de verificação e instalação de pacotes winget.
         download_emulators: Se True, executa o download automático dos emuladores em bin/.
-
-    Returns:
-        None.
+        force_templates: Se True, sobrescreve templates de configuração já existentes.
 
     Raises:
         typer.Exit: Se o processo pwsh retornar código de erro ou falhar na execução.
@@ -634,6 +618,8 @@ def bootstrap(
         pwsh_args.append("-SkipWinget")
     if download_emulators:
         pwsh_args.append("-DownloadEmulators")
+    if force_templates:
+        pwsh_args.append("-ForceTemplates")
 
     try:
         code = run_pwsh_script("bootstrap.ps1", pwsh_args)
@@ -678,6 +664,13 @@ def download_emulators_cmd(
             help="Força o re-download mesmo se os emuladores já estiverem na versão mais recente.",
         ),
     ] = False,
+    force_templates: Annotated[
+        bool,
+        typer.Option(
+            "--force-templates",
+            help="Sobrescreve arquivos de configuração existentes com os templates canônicos.",
+        ),
+    ] = False,
 ) -> None:
     """Baixa e extrai versões portáteis oficiais de emuladores para a pasta bin/.
 
@@ -686,9 +679,7 @@ def download_emulators_cmd(
         check_only: Flag para somente auditoria de versões.
         update: Flag para atualizar apenas desatualizados.
         force: Flag para forçar sobrescrita/re-download.
-
-    Returns:
-        None.
+        force_templates: Flag para sobrescrever templates de configuração já existentes.
 
     Raises:
         typer.Exit: Se o script de download retornar código de erro.
@@ -702,6 +693,8 @@ def download_emulators_cmd(
         pwsh_args.append("-Update")
     if force:
         pwsh_args.append("-Force")
+    if force_templates:
+        pwsh_args.append("-ForceTemplates")
 
     try:
         code = run_pwsh_script("download_emulators.ps1", pwsh_args)
@@ -728,8 +721,6 @@ def check_updates_cmd(
     Args:
         emulators: Lista opcional de emuladores específicos.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se o script de verificação falhar.
@@ -762,8 +753,6 @@ def update_emulators_cmd(
         emulators: Lista opcional de emuladores específicos.
         force: Se True, reinstala mesmo se atualizado.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se o script de atualização falhar.
@@ -797,6 +786,10 @@ def audit_library_alias(
             help="Executa auditoria completa de todos os subsistemas.",
         ),
     ] = True,
+    strict: Annotated[
+        bool,
+        typer.Option("--strict", help="Retorna código 1 também para avisos."),
+    ] = False,
 ) -> None:
     """Alias para o comando de auditoria 'audit'.
 
@@ -804,14 +797,12 @@ def audit_library_alias(
         repo_path: Caminho opcional para a raiz do repositório.
         json_output: Se True, formata a saída como documento JSON.
         full: Se True, realiza a auditoria completa de todos os subsistemas.
-
-    Returns:
-        None.
+        strict: Considera avisos impeditivos para o código de saída.
 
     Raises:
-        typer.Exit: Se a auditoria detectar erros críticos.
+        typer.Exit: Se houver erro ou se o modo estrito encontrar um aviso.
     """
-    audit(repo_path=repo_path, json_output=json_output, full=full)
+    audit(repo_path=repo_path, json_output=json_output, full=full, strict=strict)
 
 
 @app.command(name="ps2-card")
@@ -888,8 +879,6 @@ def launch(
         gpu_mode: Modo de preferência de GPU.
         new_ps2_card: Autoriza a criação inicial de um cartão individual no PS2.
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se a execução do emulador falhar.
@@ -941,8 +930,6 @@ def convert_chd(
         source_dir: Diretório de origem das mídias.
         media_type: Tipo de mídia ('cd', 'dvd', 'auto').
 
-    Returns:
-        None.
 
     Raises:
         typer.Exit: Se a conversão falhar.
@@ -987,6 +974,13 @@ def setup_android(
             help="Pula o download de APKs mantendo o provisionamento de pastas e permissões.",
         ),
     ] = False,
+    force_templates: Annotated[
+        bool,
+        typer.Option(
+            "--force-templates",
+            help="Sobrescreve arquivos de configuração existentes no Android (exceto Dolphin).",
+        ),
+    ] = False,
 ) -> None:
     """Provisiona o ambiente de emulação e permissões no Android via ADB.
 
@@ -994,9 +988,7 @@ def setup_android(
         device_id: ID do dispositivo ADB.
         target_path: Caminho alvo no Android.
         skip_download: Pula download dos emuladores se True.
-
-    Returns:
-        None.
+        force_templates: Sobrescreve configurações existentes no Android se True.
 
     Raises:
         typer.Exit: Se a automação ADB falhar.
@@ -1009,6 +1001,8 @@ def setup_android(
         pwsh_args.extend(["-DeviceId", device_id])
     if skip_download:
         pwsh_args.append("-SkipDownload")
+    if force_templates:
+        pwsh_args.append("-ForceTemplates")
 
     try:
         code = run_pwsh_script("setup_android_emulators.ps1", pwsh_args)
@@ -1105,12 +1099,24 @@ def syncthing_cmd(
     )
 
     needs_refresh = False
+    start_failed = False
+    apply_items: list[ValidationItem] = []
     if start and not apply:
         started = start_windows_syncthing_daemon()
         if started:
             needs_refresh = True
             if not json_output:
                 console.print("  [green]• [Windows][/green] Daemon iniciado em segundo plano.")
+        else:
+            start_failed = True
+            apply_items.append(
+                ValidationItem(
+                    "Windows",
+                    "Processo",
+                    ValidationStatus.ERROR,
+                    "Falha ao iniciar o Syncthing.",
+                )
+            )
 
     selected_serial = report.android_adb_serial if android else None
     identity = report.android_identity if android and windows else None
@@ -1123,8 +1129,7 @@ def syncthing_cmd(
         elif identity and identity.syncthing_id == report.windows_device_id:
             preflight_error = "O Android e o Windows apresentam o mesmo ID Syncthing."
 
-    apply_failed = preflight_error is not None
-    apply_items: list[ValidationItem] = []
+    apply_failed = preflight_error is not None or start_failed
     if preflight_error:
         report.items.append(
             ValidationItem(
@@ -1248,12 +1253,6 @@ def syncthing_cmd(
 
 def main() -> None:
     """Ponto de entrada para execução de script direto.
-
-    Args:
-        None.
-
-    Returns:
-        None.
 
     Raises:
         SystemExit: Ao concluir a execução pelo Typer.

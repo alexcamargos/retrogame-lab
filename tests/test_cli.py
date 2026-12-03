@@ -16,17 +16,7 @@ runner = CliRunner()
 
 
 def test_cli_version() -> None:
-    """Verifica se o comando version exibe a versão correta do pacote.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica se o comando version exibe a versão correta do pacote."""
     result = runner.invoke(app, ["version"])
     assert result.exit_code == 0
     assert "RetroGame Lab" in result.stdout
@@ -39,11 +29,6 @@ def test_cli_info(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     result = runner.invoke(app, ["info"])
     assert result.exit_code == 0
@@ -59,11 +44,6 @@ def test_cli_audit_clean(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     result = runner.invoke(app, ["audit", "--path", str(mock_repo_root)])
     assert result.exit_code == 0
@@ -76,11 +56,6 @@ def test_cli_audit_json(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     result = runner.invoke(app, ["audit", "--path", str(mock_repo_root), "--json-output"])
     assert result.exit_code == 0
@@ -98,11 +73,6 @@ def test_cli_audit_json_alias_and_full(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     result = runner.invoke(app, ["audit", "--path", str(mock_repo_root), "--json", "--full"])
     assert result.exit_code == 0
@@ -118,11 +88,6 @@ def test_cli_audit_error_exit_code(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     # Criar um savestate ilegal para disparar erro crítico
     illegal_savestate = mock_repo_root / "data" / "saves" / "snes" / "game.state"
@@ -133,17 +98,59 @@ def test_cli_audit_error_exit_code(mock_repo_root: Path) -> None:
     assert "Auditoria concluída com erros críticos" in result.stdout
 
 
+def test_cli_audit_json_fails_for_empty_rom(mock_repo_root: Path) -> None:
+    """Retorna erro e JSON válido quando uma ROM está vazia.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+    """
+    rom = mock_repo_root / "data" / "roms" / "snes" / "empty.sfc"
+    rom.touch()
+
+    result = runner.invoke(app, ["audit", "--path", str(mock_repo_root), "--json"])
+
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["has_errors"] is True
+    assert report["has_warnings"] is False
+    assert report["roms"]["issues"][0]["file"] == str(rom)
+
+
+@pytest.mark.parametrize("command", ["audit", "audit-library"])
+def test_cli_audit_strict_fails_for_warnings(mock_repo_root: Path, command: str) -> None:
+    """Mantém a severidade dos avisos e aplica o modo estrito nos dois nomes.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+        command: Nome do comando de auditoria.
+    """
+    args = [command, "--path", str(mock_repo_root)]
+    info_only = runner.invoke(app, [*args, "--strict"])
+    assert info_only.exit_code == 0
+
+    non_rom = mock_repo_root / "data" / "roms" / "ps2" / "GameIndex.yaml"
+    non_rom.write_bytes(b"resource")
+
+    ordinary = runner.invoke(app, [*args, "--json"])
+    strict_json = runner.invoke(app, [*args, "--json", "--strict"])
+    strict_text = runner.invoke(app, [*args, "--strict"])
+
+    assert ordinary.exit_code == 0
+    assert strict_json.exit_code == strict_text.exit_code == 1
+    assert "modo estrito encontrou avisos" in strict_text.stdout
+    report = json.loads(strict_json.stdout)
+    assert report == json.loads(ordinary.stdout)
+    assert report["has_errors"] is False
+    assert report["has_warnings"] is True
+    assert report["roms"]["issues"][0]["file"] == str(non_rom)
+
+
 def test_cli_sanitize_dry_run_and_apply(tmp_path: Path) -> None:
     """Verifica a execução do comando sanitize em modo dry-run e apply.
 
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     roms_dir = tmp_path / "roms"
     roms_dir.mkdir()
@@ -170,11 +177,6 @@ def test_cli_sanitize_missing_directory(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     res = runner.invoke(app, ["sanitize", "--path", str(tmp_path / "missing")])
     assert res.exit_code == 1
@@ -191,11 +193,6 @@ def test_cli_import_rom_single(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest para alteração de diretório de trabalho.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
 
@@ -223,11 +220,6 @@ def test_cli_import_rom_batch(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest para alteração de diretório de trabalho.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
 
@@ -253,11 +245,6 @@ def test_cli_import_rom_error(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
 
@@ -276,11 +263,6 @@ def test_cli_audit_library_alias(mock_repo_root: Path, monkeypatch: pytest.Monke
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     result = runner.invoke(app, ["audit-library"])
@@ -298,11 +280,6 @@ def test_cli_bootstrap(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -322,11 +299,6 @@ def test_cli_download_emulators(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -348,11 +320,6 @@ def test_cli_check_updates(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -372,11 +339,6 @@ def test_cli_update_emulators(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -396,11 +358,6 @@ def test_cli_bootstrap_failure(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=42)
@@ -419,11 +376,6 @@ def test_cli_launch(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -449,11 +401,6 @@ def test_cli_launch_fullscreen(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -479,11 +426,6 @@ def test_cli_convert_chd(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -509,11 +451,6 @@ def test_cli_setup_android(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
@@ -542,11 +479,6 @@ def test_run_pwsh_script_missing(mock_repo_root: Path, monkeypatch: pytest.Monke
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     from retrogame_lab.cli import run_pwsh_script
@@ -565,11 +497,6 @@ def test_cli_fetch_snes(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_interactive = mocker.patch("retrogame_lab.cli.run_interactive_fetcher")
@@ -600,11 +527,6 @@ def test_cli_fetch_platform_shortcuts(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_fetcher = mocker.patch("retrogame_lab.cli.run_interactive_fetcher")
@@ -628,11 +550,6 @@ def test_cli_fetch_roms_generic(
         mock_repo_root: Fixture de raiz mockada.
         monkeypatch: Fixture do pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     monkeypatch.chdir(mock_repo_root)
     mock_fetcher = mocker.patch("retrogame_lab.cli.run_interactive_fetcher")
@@ -655,11 +572,6 @@ def test_cli_syncthing_apply_json_is_valid_json(
         mocker: Fixture do pytest-mock.
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     import json
 
@@ -689,11 +601,6 @@ def test_cli_syncthing_start_refreshes_report(
         mocker: Fixture do pytest-mock.
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.syncthing import SyncthingValidationReport
 
@@ -715,3 +622,51 @@ def test_cli_syncthing_start_refreshes_report(
 
     assert json.loads(res.stdout)["windows"]["running"] is True
 
+
+def test_cli_syncthing_start_failure_exits_nonzero(
+    mocker: MockerFixture,
+    mock_repo_root: Path,
+) -> None:
+    """Falha ao iniciar o daemon com --start retorna código de saída 1.
+
+    Args:
+        mocker: Fixture do pytest-mock.
+        mock_repo_root: Fixture de raiz mockada.
+    """
+    from retrogame_lab.syncthing import SyncthingValidationReport
+
+    mocker.patch(
+        "retrogame_lab.cli.run_syncthing_validation",
+        return_value=SyncthingValidationReport(windows_running=False),
+    )
+    mocker.patch("retrogame_lab.cli.start_windows_syncthing_daemon", return_value=False)
+
+    res = runner.invoke(
+        app, ["syncthing", "-p", str(mock_repo_root), "--start", "--no-android", "--json"]
+    )
+    assert res.exit_code == 1
+    payload = json.loads(res.stdout)
+    assert payload["has_errors"] is True
+
+
+def test_cli_force_templates_flags(
+    mocker: MockerFixture, mock_repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifica repasse de --force-templates em bootstrap, download-emulators e setup-android.
+
+    Args:
+        mocker: Fixture do pytest-mock.
+        mock_repo_root: Fixture de raiz mockada.
+        monkeypatch: Fixture para definir CWD.
+    """
+    monkeypatch.chdir(mock_repo_root)
+    mock_run = mocker.patch("retrogame_lab.cli.run_pwsh_script", return_value=0)
+
+    assert runner.invoke(app, ["bootstrap", "--skip-winget", "--force-templates"]).exit_code == 0
+    assert "-ForceTemplates" in mock_run.call_args.args[1]
+
+    assert runner.invoke(app, ["download-emulators", "--force-templates"]).exit_code == 0
+    assert "-ForceTemplates" in mock_run.call_args.args[1]
+
+    assert runner.invoke(app, ["setup-android", "--force-templates"]).exit_code == 0
+    assert "-ForceTemplates" in mock_run.call_args.args[1]

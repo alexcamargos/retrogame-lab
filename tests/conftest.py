@@ -17,9 +17,6 @@ def mock_repo_root(tmp_path: Path) -> Path:
 
     Returns:
         Path para a raiz do repositório simulado.
-
-    Raises:
-        None.
     """
     # Marcadores da raiz
     (tmp_path / "pyproject.toml").write_text("[project]\nname='test'\n", encoding="utf-8")
