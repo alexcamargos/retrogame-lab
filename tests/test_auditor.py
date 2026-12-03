@@ -27,11 +27,6 @@ def test_compute_sha256_real_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     sample = tmp_path / "sample.bin"
     content = b"RetroGame Lab Test Content 12345"
@@ -48,11 +43,6 @@ def test_compute_sha256_missing_file(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     non_existent = tmp_path / "missing.bin"
     with pytest.raises(FileNotFoundError, match="Arquivo não localizado"):
@@ -65,11 +55,6 @@ def test_compute_sha256_is_directory(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     folder = tmp_path / "subfolder"
     folder.mkdir()
@@ -84,11 +69,6 @@ def test_compute_sha256_with_mock(tmp_path: Path, mocker: MockerFixture) -> None
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture de espionagem e mock do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     target_file = tmp_path / "mocked.bin"
     target_file.write_bytes(b"placeholder")
@@ -108,11 +88,6 @@ def test_audit_bios_missing_directory(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     missing_dir = tmp_path / "non_existent_bios"
     summary = audit_bios(missing_dir)
@@ -128,11 +103,6 @@ def test_audit_bios_empty_directory(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     empty_dir = tmp_path / "bios"
     empty_dir.mkdir()
@@ -150,11 +120,6 @@ def test_audit_bios_valid_and_invalid_hash(tmp_path: Path, mocker: MockerFixture
         tmp_path: Diretório temporário.
         mocker: Fixture do pytest-mock para isolamento de estado global.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     bios_dir = tmp_path / "bios" / "ps1"
     bios_dir.mkdir(parents=True)
@@ -184,11 +149,6 @@ def test_audit_roms_gamecube_rules(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     gc_dir = tmp_path / "roms" / "gc"
     gc_dir.mkdir(parents=True)
@@ -218,11 +178,6 @@ def test_audit_roms_ps1_and_ps2_rules(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     roms_dir = tmp_path / "roms"
     ps1_dir = roms_dir / "ps1"
@@ -250,11 +205,6 @@ def test_audit_saves_violations(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     saves_dir = tmp_path / "saves"
     ps1_saves = saves_dir / "ps1"
@@ -292,11 +242,6 @@ def test_audit_roms_loose_file_in_root(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     roms_dir = tmp_path / "roms"
     roms_dir.mkdir()
@@ -316,11 +261,6 @@ def test_audit_roms_dreamcast_gdi_and_cdi(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     dc_dir = tmp_path / "roms" / "dc"
     dc_dir.mkdir(parents=True)
@@ -341,11 +281,6 @@ def test_audit_roms_special_characters_and_unsupported_extensions(tmp_path: Path
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     roms_dir = tmp_path / "roms"
     snes_dir = roms_dir / "snes"
@@ -375,11 +310,6 @@ def test_audit_saves_special_characters(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     saves_dir = tmp_path / "saves"
     snes_saves = saves_dir / "snes"
@@ -401,11 +331,6 @@ def test_audit_ignores_syncthing_and_dotfiles(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     saves_dir = tmp_path / "saves"
     syncthing_versions = saves_dir / ".stversions" / "psp"
@@ -438,11 +363,6 @@ def test_audit_roms_wii_and_new_platforms(tmp_path: Path) -> None:
     Args:
         tmp_path: Diretório temporário fornecido pelo pytest.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     roms_dir = tmp_path / "roms"
     wii_dir = roms_dir / "wii"
@@ -479,14 +399,139 @@ def test_run_full_audit(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture com a estrutura completa mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     report = run_full_audit(mock_repo_root)
     assert report.bios.category == "BIOS"
     assert report.roms.category == "ROMs"
     assert report.saves.category == "Saves"
     assert not report.has_errors
+
+
+def test_audit_empty_and_uppercase_media(mock_repo_root: Path) -> None:
+    """Erros de tamanho e capitalização são reportados em ROMs e BIOS.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+    """
+    roms = mock_repo_root / "data" / "roms" / "snes"
+    bios = mock_repo_root / "data" / "bios" / "ps1"
+    empty_rom = roms / "empty.sfc"
+    uppercase_rom = roms / "Mario.SFC"
+    unknown_bios = bios / "unknown.bin"
+    uppercase_bios = bios / "Unknown_Firmware.bin"
+    empty_rom.touch()
+    uppercase_rom.write_bytes(b"rom")
+    unknown_bios.touch()
+    uppercase_bios.write_bytes(b"firmware")
+    (bios / ".gitkeep").touch()
+
+    report = run_full_audit(mock_repo_root)
+
+    assert report.has_errors
+    assert not report.has_warnings
+    errors = {
+        issue.file_path: issue.message
+        for issue in report.roms.issues + report.bios.issues
+        if issue.severity == Severity.ERROR
+    }
+    assert set(errors) == {empty_rom, uppercase_rom, unknown_bios, uppercase_bios}
+    assert "0 bytes" in errors[empty_rom]
+    assert "0 bytes" in errors[unknown_bios]
+    assert "maiúsculas" in errors[uppercase_rom]
+    assert "maiúsculas" in errors[uppercase_bios]
+
+
+def test_audit_flags_active_syncthing_conflicts(mock_repo_root: Path) -> None:
+    """Detecta ambos os estilos de conflito na árvore sincronizada.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+    """
+    data = mock_repo_root / "data"
+    files = [
+        data / "roms" / "snes" / "game.sync-conflict-20261130-120000-abcd.sfc",
+        data / "bios" / "ps1" / "scph5501.bin.sync-conflict",
+        data / "saves" / "snes" / "game.SYNC-CONFLICT-20261130-120000-ABCD.srm",
+    ]
+    for path in files:
+        path.write_bytes(b"conflict")
+    archive = data / "saves" / ".stversions"
+    archive.mkdir()
+    (archive / "old.sync-conflict-20261130-120000-abcd.srm").touch()
+    (data / "saves" / "snes" / "sync-conflicting.srm").write_bytes(b"save")
+
+    report = run_full_audit(mock_repo_root)
+
+    summaries = (report.roms, report.bios, report.saves)
+    for summary, path in zip(summaries, files, strict=True):
+        assert len(summary.issues) == 1
+        issue = summary.issues[0]
+        assert issue.file_path == path
+        assert issue.severity == Severity.ERROR
+        assert "Cópia de conflito do Syncthing" in issue.message
+        assert path.read_bytes() == b"conflict"
+
+
+def test_audit_treats_chd_receipt_as_metadata(mock_repo_root: Path) -> None:
+    """Aceita o registro de conversão quando o CHD correspondente existe.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+    """
+    roms = mock_repo_root / "data" / "roms"
+    ps1 = roms / "ps1"
+    (ps1 / "game.chd").write_bytes(b"chd")
+    (ps1 / "game.chd.retrogame.json").write_bytes(b"{}")
+    orphan = ps1 / "orphan.chd.retrogame.json"
+    orphan.write_bytes(b"{}")
+
+    summary = audit_roms(roms)
+
+    assert len(summary.issues) == 1
+    assert summary.issues[0].file_path == orphan
+    assert summary.issues[0].severity == Severity.WARNING
+
+
+def test_audit_reports_unknown_platform_and_combined_name_extension_issues(
+    mock_repo_root: Path,
+) -> None:
+    """Reporta pastas desconhecidas e não oculta extensão inválida por erro de nome.
+
+    Args:
+        mock_repo_root: Biblioteca isolada para o teste.
+    """
+    roms = mock_repo_root / "data" / "roms"
+    unknown_dir = roms / "psx"
+    unknown_dir.mkdir(parents=True)
+    (unknown_dir / "crash.chd").write_bytes(b"chd")
+    (roms / "ps1" / "meu jogo.txt").write_bytes(b"notes")
+
+    summary = audit_roms(roms)
+    messages = [issue.message for issue in summary.issues]
+    assert any("Subpasta de plataforma desconhecida 'psx'" in m for m in messages)
+    assert any("Nomenclatura fora do padrão" in m for m in messages)
+    assert any("Extensão não suportada '.txt'" in m for m in messages)
+
+
+def test_audit_saves_matches_stignore_patterns_and_guidance(tmp_path: Path) -> None:
+    """Detecta PPSSPP_STATE e variantes de savestate/lock sem sugerir sanitize para saves.
+
+    Args:
+        tmp_path: Diretório temporário fornecido pelo pytest.
+    """
+    saves_dir = tmp_path / "saves"
+    psp_state = saves_dir / "psp" / "PPSSPP_STATE"
+    psp_state.mkdir(parents=True)
+    (psp_state / "slot0.dat").write_bytes(b"state")
+    (saves_dir / "psp" / "game.ppst.bak").write_bytes(b"state")
+    (saves_dir / "psp" / "game.p2s.01").write_bytes(b"state")
+    (saves_dir / "psp" / "temp.tmp_1234").write_bytes(b"tmp")
+    (saves_dir / "psp" / "save.lock.1").write_bytes(b"lock")
+    (saves_dir / "psp" / "My Save!.dat").write_bytes(b"save")
+
+    summary = audit_saves(saves_dir)
+    errors = [i for i in summary.issues if i.severity == Severity.ERROR]
+    warnings = [i for i in summary.issues if i.severity == Severity.WARNING]
+    assert len(errors) == 3
+    assert len(warnings) == 3
+    assert all("sanitize --apply" not in i.message for i in summary.issues)

@@ -64,9 +64,6 @@ class AuditSummary:
 
         Returns:
             True se a categoria não possuir erros com severidade ERROR.
-
-        Raises:
-            None.
         """
         return not any(issue.severity == Severity.ERROR for issue in self.issues)
 
@@ -91,9 +88,6 @@ class AuditReport:
 
         Returns:
             Soma inteira da quantidade de apontamentos em bios, roms e saves.
-
-        Raises:
-            None.
         """
         return len(self.bios.issues) + len(self.roms.issues) + len(self.saves.issues)
 
@@ -103,12 +97,103 @@ class AuditReport:
 
         Returns:
             True se houver ao menos um problema com severidade ERROR.
-
-        Raises:
-            None.
         """
         all_issues = self.bios.issues + self.roms.issues + self.saves.issues
         return any(issue.severity == Severity.ERROR for issue in all_issues)
+
+    @property
+    def has_warnings(self) -> bool:
+        """Indica se existe algum aviso operacional.
+
+        Returns:
+            True se algum apontamento tiver severidade WARNING.
+        """
+        return any(
+            issue.severity == Severity.WARNING
+            for summary in (self.bios, self.roms, self.saves)
+            for issue in summary.issues
+        )
+
+
+_SYNC_CONFLICT = re.compile(r"\.sync-conflict(?=[.-]|$)", re.IGNORECASE)
+_ROM_EXTENSIONS = {
+    extension
+    for platform in SUPPORTED_PLATFORMS.values()
+    for extension in platform.accepted_extensions
+} | {".bin", ".cdi", ".cue", ".gcm", ".gdi", ".img", ".wbfs"}
+_CHD_RECEIPT_SUFFIX = ".retrogame.json"
+
+
+def _skip_control_or_conflict(summary: AuditSummary, file_path: Path, root: Path) -> bool:
+    """Ignora metadados e registra cópias de conflito na árvore ativa.
+
+    Args:
+        summary: Resumo da categoria auditada.
+        file_path: Arquivo a examinar.
+        root: Diretório raiz da categoria.
+
+    Returns:
+        True se o arquivo não precisar das demais verificações.
+    """
+    if any(part.startswith(".") for part in file_path.relative_to(root).parts[:-1]):
+        return True
+    if _SYNC_CONFLICT.search(file_path.name):
+        summary.issues.append(
+            AuditIssue(
+                category=summary.category,
+                severity=Severity.ERROR,
+                message=(
+                    f"Cópia de conflito do Syncthing: '{file_path.name}'. "
+                    "Compare as versões antes de reconciliar o arquivo."
+                ),
+                file_path=file_path,
+            )
+        )
+        return True
+    return file_path.name.startswith(".")
+
+
+def _audit_file_size(summary: AuditSummary, file_path: Path) -> bool:
+    """Registra arquivos vazios ou falhas ao consultar o tamanho.
+
+    Args:
+        summary: Resumo da categoria auditada.
+        file_path: Arquivo cujo tamanho será verificado.
+
+    Returns:
+        True se o tamanho puder ser lido e for maior que zero.
+    """
+    try:
+        if file_path.stat().st_size > 0:
+            return True
+    except OSError as error:
+        message = f"Não foi possível inspecionar '{file_path.name}': {error}"
+    else:
+        message = f"Arquivo vazio (0 bytes): '{file_path.name}'."
+
+    summary.issues.append(AuditIssue(summary.category, Severity.ERROR, message, file_path))
+    return False
+
+
+def _audit_uppercase_name(summary: AuditSummary, file_path: Path) -> None:
+    """Registra nomes de ROM ou BIOS que contêm letras maiúsculas.
+
+    Args:
+        summary: Resumo da categoria auditada.
+        file_path: Arquivo cujo nome será verificado.
+    """
+    if file_path.name != file_path.name.lower():
+        summary.issues.append(
+            AuditIssue(
+                category=summary.category,
+                severity=Severity.ERROR,
+                message=(
+                    f"Nome contém maiúsculas: '{file_path.name}'. "
+                    "Use minúsculas no nome e na extensão."
+                ),
+                file_path=file_path,
+            )
+        )
 
 
 # Banco de dados referencial de somas SHA-256 de firmwares canônicos
@@ -160,9 +245,6 @@ def audit_bios(bios_dir: Path) -> AuditSummary:
 
     Returns:
         AuditSummary com a quantidade de firmwares inspecionados e problemas encontrados.
-
-    Raises:
-        None. Erros operacionais são registrados como instâncias de AuditIssue.
     """
     summary = AuditSummary(category="BIOS")
     if not bios_dir.exists():
@@ -197,23 +279,27 @@ def audit_bios(bios_dir: Path) -> AuditSummary:
         return summary
 
     for bios_file in files:
-        filename_lower = bios_file.name.lower()
-        if filename_lower in KNOWN_BIOS_HASHES:
-            expected_hash = KNOWN_BIOS_HASHES[filename_lower]
+        if _skip_control_or_conflict(summary, bios_file, bios_dir):
+            continue
+        _audit_uppercase_name(summary, bios_file)
+        if not _audit_file_size(summary, bios_file):
+            continue
+        expected_hash = KNOWN_BIOS_HASHES.get(bios_file.name.lower())
+        if expected_hash is None:
+            continue
+        try:
             actual_hash = compute_sha256(bios_file)
-            if actual_hash != expected_hash:
-                summary.issues.append(
-                    AuditIssue(
-                        category="BIOS",
-                        severity=Severity.ERROR,
-                        message=(
-                            f"Hash incorreto para '{bios_file.name}'. "
-                            f"Esperado: {expected_hash[:8]}..., Obtido: {actual_hash[:8]}... "
-                            "Possível dump corrompido ou modificado."
-                        ),
-                        file_path=bios_file,
-                    )
-                )
+        except OSError as error:
+            message = f"Não foi possível verificar o hash de '{bios_file.name}': {error}"
+        else:
+            if actual_hash == expected_hash:
+                continue
+            message = (
+                f"Hash incorreto para '{bios_file.name}'. "
+                f"Esperado: {expected_hash[:8]}..., Obtido: "
+                f"{actual_hash[:8]}... Possível dump corrompido ou modificado."
+            )
+        summary.issues.append(AuditIssue("BIOS", Severity.ERROR, message, bios_file))
 
     return summary
 
@@ -229,9 +315,6 @@ def audit_roms(roms_dir: Path) -> AuditSummary:
 
     Returns:
         AuditSummary com total de títulos escaneados e irregularidades reportadas.
-
-    Raises:
-        None. Erros operacionais são registrados como instâncias de AuditIssue.
     """
     summary = AuditSummary(category="ROMs")
     if not roms_dir.exists():
@@ -249,14 +332,22 @@ def audit_roms(roms_dir: Path) -> AuditSummary:
     summary.total_scanned = len(files)
 
     for rom_file in files:
-        rel_parts = rom_file.relative_to(roms_dir).parts
-        # Ignorar arquivos ou diretórios de metadados do sistema (ex: .gitkeep, .stversions)
-        if any(part.startswith(".") for part in rel_parts):
+        if _skip_control_or_conflict(summary, rom_file, roms_dir):
             continue
 
         ext = rom_file.suffix.lower()
+        if rom_file.name.lower().endswith(".chd" + _CHD_RECEIPT_SUFFIX):
+            companion = rom_file.with_name(rom_file.name[: -len(_CHD_RECEIPT_SUFFIX)])
+            if companion.is_file():
+                continue
+
+        if ext in _ROM_EXTENSIONS:
+            _audit_uppercase_name(summary, rom_file)
+        if not _audit_file_size(summary, rom_file):
+            continue
 
         # Detecção de arquivos soltos diretamente na raiz de data/roms/
+        rel_parts = rom_file.relative_to(roms_dir).parts
         if len(rel_parts) <= 1:
             summary.issues.append(
                 AuditIssue(
@@ -274,8 +365,20 @@ def audit_roms(roms_dir: Path) -> AuditSummary:
         platform_code = rel_parts[0].lower()
         platform = SUPPORTED_PLATFORMS.get(platform_code)
         if not platform:
+            summary.issues.append(
+                AuditIssue(
+                    category="ROMs",
+                    severity=Severity.WARNING,
+                    message=(
+                        f"Subpasta de plataforma desconhecida '{rel_parts[0]}' "
+                        f"para '{rom_file.name}'. Utilize um código homologado em data/roms/."
+                    ),
+                    file_path=rom_file,
+                )
+            )
             continue
 
+        before_format_checks = len(summary.issues)
         # Regra 1: GameCube / Wii PROÍBE CHD e exige RVZ
         if platform_code in ("gc", "wii"):
             if ext == ".chd":
@@ -332,25 +435,23 @@ def audit_roms(roms_dir: Path) -> AuditSummary:
             )
 
         # Regra 4: Nomenclatura sem espaços e sem caracteres especiais ('"` etc.)
-        if re.search(INVALID_FILENAME_CHARS_PATTERN, rom_file.name):
+        has_format_issue = len(summary.issues) != before_format_checks
+        invalid_name = re.search(INVALID_FILENAME_CHARS_PATTERN, rom_file.name)
+        if invalid_name:
             summary.issues.append(
                 AuditIssue(
                     category="ROMs",
                     severity=Severity.WARNING,
                     message=(
                         f"Nomenclatura fora do padrão (espaços/especiais): '{rom_file.name}'. "
-                        "Execute 'retrogame-lab sanitize --apply' para normalizar com '_'."
+                        "Revise o nome antes de sincronizar."
                     ),
                     file_path=rom_file,
                 )
             )
 
-        # Regra 5: Extensões não suportadas ou não homologadas para a plataforma
-        already_reported = any(
-            issue.file_path == rom_file and issue.severity in (Severity.ERROR, Severity.WARNING)
-            for issue in summary.issues
-        )
-        if not already_reported and ext not in platform.accepted_extensions:
+        # Uma infração de nome não deve ocultar uma extensão proibida ou não suportada.
+        if not has_format_issue and ext not in platform.accepted_extensions:
             if ext in platform.prohibited_extensions:
                 summary.issues.append(
                     AuditIssue(
@@ -392,9 +493,6 @@ def audit_saves(saves_dir: Path) -> AuditSummary:
 
     Returns:
         AuditSummary com a contagem de saves examinados e potenciais riscos reportados.
-
-    Raises:
-        None. Violações são registradas como instâncias de AuditIssue.
     """
     summary = AuditSummary(category="Saves")
     if not saves_dir.exists():
@@ -412,7 +510,7 @@ def audit_saves(saves_dir: Path) -> AuditSummary:
     all_files = [f for f in saves_dir.rglob("*") if f.is_file()]
     summary.total_scanned = len(all_files)
 
-    lock_extensions = [".tmp", ".lock", ".lck", ".wal", ".shm"]
+    lock_pattern = re.compile(r"(?:\.tmp|\.lock)(?:[^/\\]*)$|(?:\.lck|\.wal|\.shm)$")
     prohibited_card_patterns = [
         re.compile(r"^mcd\d+\.ps2$"),
         re.compile(r"^shared_card_\d+\.mcd$"),
@@ -420,19 +518,19 @@ def audit_saves(saves_dir: Path) -> AuditSummary:
     ]
 
     for save_file in all_files:
-        rel_parts = save_file.relative_to(saves_dir).parts
-        # Ignorar arquivos ou diretórios de metadados do sistema
-        # (ex: .stversions, .stignore, .nomedia)
-        if any(part.startswith(".") for part in rel_parts):
+        if _skip_control_or_conflict(summary, save_file, saves_dir):
             continue
 
         name_lower = save_file.name.lower()
+        rel_parts_lower = [part.lower() for part in save_file.relative_to(saves_dir).parts]
 
         # 1. Detecção de Savestates proibidos na sincronização via regex precisa
         is_state = bool(
             re.search(r"\.state.*$", name_lower)
             or re.search(r"\.s\d{2}$", name_lower)
-            or name_lower.endswith((".nvram.bak", ".ppst", ".p2s"))
+            or re.search(r"\.(?:ppst|p2s).*$", name_lower)
+            or name_lower.endswith(".nvram.bak")
+            or "ppsspp_state" in rel_parts_lower[:-1]
         )
         if is_state:
             summary.issues.append(
@@ -448,7 +546,7 @@ def audit_saves(saves_dir: Path) -> AuditSummary:
             )
 
         # 2. Detecção de arquivos de trava e temporários
-        if any(name_lower.endswith(ext) for ext in lock_extensions):
+        if lock_pattern.search(name_lower):
             summary.issues.append(
                 AuditIssue(
                     category="Saves",
@@ -489,7 +587,8 @@ def audit_saves(saves_dir: Path) -> AuditSummary:
                     severity=Severity.WARNING,
                     message=(
                         f"Nome de save fora do padrão (espaços/especiais): '{save_file.name}'. "
-                        "Execute 'retrogame-lab sanitize --apply' para normalizar com '_'."
+                        "Renomeie o save manualmente junto à ROM correspondente após fazer backup "
+                        "(o comando sanitize preserva saves nativos)."
                     ),
                     file_path=save_file,
                 )
