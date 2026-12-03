@@ -37,7 +37,11 @@ if (-not $SkipWinget) {
 
     foreach ($Pkg in $Packages) {
         Write-Host "Verificando/Instalando: $Pkg..." -ForegroundColor Gray
-        winget install --id $Pkg -e --source winget --silent --accept-package-agreements --accept-source-agreements 2>$null
+        & winget install --id $Pkg -e --source winget --silent --accept-package-agreements --accept-source-agreements
+        # 0 = sucesso; -1978335189 (0x8A15002B) = já instalado sem atualização disponível
+        if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) {
+            Write-Warning "winget retornou código $LASTEXITCODE ao processar '$Pkg'. Verifique se o terminal está elevado ou se o pacote exige atenção."
+        }
     }
 }
 
@@ -146,10 +150,23 @@ function Copy-TemplateIfNeeded {
 if (Test-Path $TplDir) {
     Write-Host "`n>>> Injetando templates de configuração de saves e BIOS..." -ForegroundColor Cyan
     Copy-TemplateIfNeeded "$TplDir\retroarch.cfg" "$BinDir\retroarch\retroarch.cfg" -ForceOverwrite:$ForceTemplates
+    Copy-TemplateIfNeeded "$TplDir\Mupen64Plus-Next.cfg" "$BinDir\retroarch\config\Mupen64Plus-Next\Mupen64Plus-Next.cfg" -ForceOverwrite:$ForceTemplates
     Copy-TemplateIfNeeded "$TplDir\duckstation_settings.ini" "$BinDir\duckstation\settings.ini" -ForceOverwrite:$ForceTemplates
     Copy-TemplateIfNeeded "$TplDir\PCSX2.ini" "$BinDir\pcsx2\inis\PCSX2.ini" -ForceOverwrite:$ForceTemplates
     Copy-TemplateIfNeeded "$TplDir\Dolphin.ini" "$BinDir\dolphin\User\Config\Dolphin.ini" -ForceOverwrite:$ForceTemplates
     Copy-TemplateIfNeeded "$TplDir\emu.cfg" "$BinDir\flycast\emu.cfg" -ForceOverwrite:$ForceTemplates
+}
+
+$EsDeTemplate = Join-Path $BaseDir "templates\es-de\es_systems.xml"
+Copy-TemplateIfNeeded $EsDeTemplate "$BinDir\es-de\es_systems.xml" -ForceOverwrite:$ForceTemplates
+
+# Garante filtros .stignore iniciais para ROMs e BIOS (isolamento desktop-only e recibos CHD)
+$MediaIgnoreContent = "// Plataformas exclusivas do desktop e recibos locais de conversao`n(?i)/ps3`n(?i)/xbox360`n(?i)/switch`n*.retrogame.json`n"
+foreach ($MediaDir in @("$DataDir\roms", "$DataDir\bios")) {
+    $IgnoreFile = Join-Path $MediaDir ".stignore"
+    if (-not (Test-Path -LiteralPath $IgnoreFile)) {
+        [System.IO.File]::WriteAllText($IgnoreFile, $MediaIgnoreContent, [System.Text.UTF8Encoding]::new($false))
+    }
 }
 
 # 5. Verificação de Utilitários de Linha de Comando (tools/)
