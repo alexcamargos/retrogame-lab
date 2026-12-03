@@ -83,9 +83,6 @@ def sanitize_path(file_path: Path) -> Path:
 
     Returns:
         Novo objeto Path com o nome do arquivo higienizado em minúsculas.
-
-    Raises:
-        None.
     """
     new_name = sanitize_filename(file_path.name)
     return file_path.with_name(new_name)
@@ -125,6 +122,8 @@ def sanitize_directory(target_dir: Path, dry_run: bool = True) -> list[tuple[Pat
             continue
         if "saves" in (part.lower() for part in file_path.parts):
             continue
+        if file_path.name.lower().endswith(".retrogame.json"):
+            continue
         if file_path.suffix.lower() in {".cue", ".gdi", ".bin"}:
             if file_path.name != sanitize_filename(file_path.name):
                 warnings.warn(
@@ -143,7 +142,14 @@ def sanitize_directory(target_dir: Path, dry_run: bool = True) -> list[tuple[Pat
                     platform = file_path.parts[idx + 1].lower()
                     saves = Path(*file_path.parts[:idx]) / "saves" / platform
                     save_files = (
-                        (p for p in saves.rglob("*") if p.is_file()) if saves.is_dir() else ()
+                        (
+                            p
+                            for p in saves.rglob("*")
+                            if p.is_file()
+                            and not any(part.startswith(".") for part in p.relative_to(saves).parts)
+                        )
+                        if saves.is_dir()
+                        else ()
                     )
                     # Algumas plataformas usam IDs internos, não o nome da ROM.
                     if any(
