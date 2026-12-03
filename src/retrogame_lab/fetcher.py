@@ -9,6 +9,7 @@ realizar o download para a área volátil (scratch/) e acionar a ingestão canô
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -38,6 +39,7 @@ from rich.table import Table
 from retrogame_lab.config import SUPPORTED_PLATFORMS, find_repo_root
 from retrogame_lab.ingestion import import_rom
 
+logger = logging.getLogger(__name__)
 USER_AGENT = "RetroGameLab-Fetcher/1.0 (Digital Preservation Tool)"
 DEFAULT_PAGE_SIZE = 15
 
@@ -275,9 +277,6 @@ def parse_title_metadata(raw_title: str) -> tuple[str, str, str]:
 
     Returns:
         Tupla contendo (titulo_limpo, tag_regiao, detalhes_extras).
-
-    Raises:
-        None.
     """
     tags = re.findall(r"\((.*?)\)|\[(.*?)\]", raw_title)
     flat_tags = [item.strip() for sub in tags for item in sub if item.strip()]
@@ -316,9 +315,6 @@ def format_region_badge(region: str) -> str:
 
     Returns:
         String formatada para renderização no Rich.
-
-    Raises:
-        None.
     """
     match region:
         case "USA":
@@ -343,9 +339,6 @@ def format_file_size(size_bytes: int) -> str:
 
     Returns:
         Texto formatado com cores indicativas.
-
-    Raises:
-        None.
     """
     if size_bytes <= 0:
         return "[dim]-[/dim]"
@@ -416,7 +409,13 @@ def get_archive_catalog(
                     files_data = result
                     with open(cache_file, "w", encoding="utf-8") as f:
                         json.dump(files_data, f, ensure_ascii=False)
-        except Exception as err:
+        except (
+            urllib.error.URLError,
+            OSError,
+            json.JSONDecodeError,
+            UnicodeError,
+            ValueError,
+        ) as err:
             raise RuntimeError(
                 f"Falha ao consultar catálogo remoto do Internet Archive ({identifier}): {err}"
             ) from err
@@ -483,9 +482,6 @@ def search_catalog(
 
     Returns:
         Lista filtrada contendo até 'limit' entradas correspondentes.
-
-    Raises:
-        None.
     """
     if not query.strip():
         return catalog if limit is None else catalog[:limit]
@@ -506,9 +502,6 @@ def load_env_credentials(repo_root: Path | None = None) -> dict[str, str]:
 
     Returns:
         Dicionário com as chaves encontradas ('IA_ACCESS_KEY', 'IA_SECRET_KEY', 'IA_COOKIE').
-
-    Raises:
-        None.
     """
     creds: dict[str, str] = {}
     for var in ("IA_ACCESS_KEY", "IA_SECRET_KEY", "IA_COOKIE"):
@@ -540,8 +533,8 @@ def load_env_credentials(repo_root: Path | None = None) -> dict[str, str]:
                             and k not in creds
                         ):
                             creds[k] = v
-        except OSError:
-            pass
+        except OSError as err:
+            logger.warning("Não foi possível ler o arquivo .env '%s': %s", env_file, err)
 
     # Fallback para cookie em scratch/ia_cookie.txt se ainda não definido
     if "IA_COOKIE" not in creds:
@@ -551,8 +544,8 @@ def load_env_credentials(repo_root: Path | None = None) -> dict[str, str]:
                 c_val = cookie_file.read_text(encoding="utf-8").strip()
                 if c_val:
                     creds["IA_COOKIE"] = c_val
-            except OSError:
-                pass
+            except OSError as err:
+                logger.warning("Não foi possível ler o cookie em '%s': %s", cookie_file, err)
 
     return creds
 
@@ -568,9 +561,6 @@ def get_ia_auth_headers(repo_root: Path | None = None) -> dict[str, str]:
 
     Returns:
         Dicionário com cabeçalhos HTTP de autorização configurados.
-
-    Raises:
-        None.
     """
     creds = load_env_credentials(repo_root)
     headers: dict[str, str] = {}
@@ -620,7 +610,8 @@ def download_and_extract_rom(
 
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            total_size = int(resp.headers.get("Content-Length", entry.size_bytes or 0))
+            raw_length = str(resp.headers.get("Content-Length", "")).strip()
+            total_size = int(raw_length) if raw_length.isdigit() else int(entry.size_bytes or 0)
 
             if console:
                 with Progress(
@@ -650,7 +641,7 @@ def download_and_extract_rom(
     except urllib.error.HTTPError as err:
         if temp_archive_path.exists():
             temp_archive_path.unlink(missing_ok=True)
-        if err.code in (401, 403, 500):
+        if err.code in (401, 403):
             msg = (
                 f"Acesso restrito no Internet Archive (HTTP {err.code}: {err.reason}).\n"
                 "Esta coleção (Redump/loggedin) requer autenticação no archive.org.\n"
@@ -662,7 +653,7 @@ def download_and_extract_rom(
             )
             raise RuntimeError(msg) from err
         raise RuntimeError(f"Falha durante o download de '{entry.title}': {err}") from err
-    except Exception as err:
+    except (urllib.error.URLError, OSError, ValueError) as err:
         if temp_archive_path.exists():
             temp_archive_path.unlink(missing_ok=True)
         raise RuntimeError(f"Falha durante o download de '{entry.title}': {err}") from err
@@ -710,9 +701,9 @@ def download_and_extract_rom(
     if temp_archive_path.suffix.lower() in accepted_exts:
         return temp_archive_path
 
-    raise RuntimeError(
-        f"Formato compactado não suportado para extração: {temp_archive_path.suffix}"
-    )
+    unsupported_suffix = temp_archive_path.suffix
+    temp_archive_path.unlink(missing_ok=True)
+    raise RuntimeError(f"Formato compactado não suportado para extração: {unsupported_suffix}")
 
 
 def fetch_and_ingest_rom(
@@ -780,9 +771,6 @@ def resolve_initial_identifier(
 
     Returns:
         String contendo o identificador do acervo no Internet Archive.
-
-    Raises:
-        None.
     """
     if custom_identifier:
         return custom_identifier
@@ -848,20 +836,19 @@ def find_ps2_partition_with_matches(
 
     Returns:
         Identificador da partição que contém o jogo ou None se não encontrado.
-
-    Raises:
-        None.
     """
     if not query or not query.strip():
         return None
 
     root = repo_root or find_repo_root()
     scratch_dir = root / "scratch"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
     tokens = [t.lower() for t in query.strip().split() if t.strip()]
 
     # 1. Passo rápido: busca no cache local existente de todas as partições já consultadas
     for ident in PS2_ALPHABET_PARTS.values():
-        cache_file = scratch_dir / f"cache_{ident}_files.json"
+        safe_id = re.sub(r"[^a-zA-Z0-9._-]", "_", ident)
+        cache_file = scratch_dir / f"cache_{safe_id}_files.json"
         if cache_file.exists():
             try:
                 with open(cache_file, encoding="utf-8") as f:
@@ -871,7 +858,8 @@ def find_ps2_partition_with_matches(
                             name = Path(item.get("name", "")).name.lower()
                             if all(tok in name for tok in tokens):
                                 return ident
-            except (json.JSONDecodeError, OSError):
+            except (json.JSONDecodeError, OSError) as err:
+                logger.warning("Cache local de PS2 inválido em '%s': %s", cache_file, err)
                 continue
 
     # 2. Passo remoto: prioriza primeira letra e letras com alta concentração de sucessos
@@ -902,7 +890,8 @@ def find_ps2_partition_with_matches(
                 result = data.get("result", [])
                 if isinstance(result, list):
                     # Persiste em cache para acelerar chamadas futuras
-                    cache_file = scratch_dir / f"cache_{ident}_files.json"
+                    safe_id = re.sub(r"[^a-zA-Z0-9._-]", "_", ident)
+                    cache_file = scratch_dir / f"cache_{safe_id}_files.json"
                     with open(cache_file, "w", encoding="utf-8") as f:
                         json.dump(result, f, ensure_ascii=False)
 
@@ -910,7 +899,14 @@ def find_ps2_partition_with_matches(
                         name = Path(item.get("name", "")).name.lower()
                         if all(tok in name for tok in tokens):
                             return ident
-        except Exception:
+        except (
+            urllib.error.URLError,
+            OSError,
+            json.JSONDecodeError,
+            UnicodeError,
+            ValueError,
+        ) as err:
+            logger.warning("Falha ao consultar partição PS2 '%s': %s", ident, err)
             continue
 
     return None
@@ -932,9 +928,6 @@ def render_header_panel(
 
     Returns:
         Instância de Panel estilizada com Rich.
-
-    Raises:
-        None.
     """
     plat_pills = []
     for code in SUPPORTED_PLATFORMS:
@@ -970,9 +963,6 @@ def render_controls_panel(platform_code: str = "snes") -> Panel:
 
     Returns:
         Instância de Panel com instruções organizadas.
-
-    Raises:
-        None.
     """
     extra_commands = ""
     if platform_code in ("ps2", "ps3", "xbox360"):
@@ -1023,9 +1013,6 @@ def _search_alternative_partitions(
 
     Returns:
         Tupla (novo_identificador, novo_catalogo, correspondencias) ou None.
-
-    Raises:
-        None.
     """
     candidate_ids: list[str] = []
     if platform_code == "ps2":
@@ -1068,7 +1055,8 @@ def _search_alternative_partitions(
                     f"'{cand_id}'. Alternando acervo...[/cyan]"
                 )
                 return cand_id, alt_cat, alt_matches
-        except Exception:
+        except (RuntimeError, ValueError, OSError) as err:
+            logger.warning("Falha ao consultar partição alternativa '%s': %s", cand_id, err)
             continue
 
     return None
@@ -1116,7 +1104,7 @@ def run_interactive_fetcher(
         catalog = get_archive_catalog(
             identifier=active_identifier, platform_code=active_plat, repo_root=root
         )
-    except Exception as err:
+    except (RuntimeError, ValueError, OSError) as err:
         c.print(f"[bold red]Erro ao carregar catálogo:[/bold red] {err}")
         return []
 
@@ -1252,7 +1240,7 @@ def run_interactive_fetcher(
                             platform_code=target_plat,
                             repo_root=root,
                         )
-                    except Exception as err:
+                    except (RuntimeError, ValueError, OSError) as err:
                         c.print(f"[bold red]Falha ao carregar catálogo:[/bold red] {err}")
                     else:
                         active_plat = target_plat
@@ -1291,7 +1279,7 @@ def run_interactive_fetcher(
                             platform_code=active_plat,
                             repo_root=root,
                         )
-                    except Exception as err:
+                    except (RuntimeError, ValueError, OSError) as err:
                         c.print(f"[bold red]Erro ao carregar partição:[/bold red] {err}")
                     else:
                         active_identifier = target_identifier
@@ -1324,7 +1312,7 @@ def run_interactive_fetcher(
                             platform_code=active_plat,
                             repo_root=root,
                         )
-                    except Exception as err:
+                    except (RuntimeError, ValueError, OSError) as err:
                         c.print(f"[bold red]Erro ao carregar parte:[/bold red] {err}")
                     else:
                         active_identifier = target_identifier
@@ -1350,7 +1338,7 @@ def run_interactive_fetcher(
                             platform_code=active_plat,
                             repo_root=root,
                         )
-                    except Exception as err:
+                    except (RuntimeError, ValueError, OSError) as err:
                         c.print(f"[bold red]Erro ao consultar coleção:[/bold red] {err}")
                     else:
                         active_identifier = arg
@@ -1426,7 +1414,7 @@ def run_interactive_fetcher(
                             f"ROM disponível em [white]{rel_path}[/white]"
                         )
                         imported_paths.append(final_p)
-                    except Exception as err:
+                    except (RuntimeError, ValueError, OSError) as err:
                         c.print(f"[bold red]Falha ao importar '{entry.title}':[/bold red] {err}")
 
                 Prompt.ask(
@@ -1463,9 +1451,6 @@ def run_interactive_snes_fetcher(
 
     Returns:
         Lista de caminhos de ROMs importadas com sucesso nesta sessão.
-
-    Raises:
-        None.
     """
     return run_interactive_fetcher(
         platform_code="snes",

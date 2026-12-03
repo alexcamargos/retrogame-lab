@@ -32,11 +32,6 @@ def test_get_archive_catalog_cached(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada do repositório.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     scratch_dir = mock_repo_root / "scratch"
     scratch_dir.mkdir(parents=True, exist_ok=True)
@@ -67,11 +62,6 @@ def test_get_archive_catalog_network_success(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_response_data = {
         "result": [
@@ -109,11 +99,6 @@ def test_get_archive_catalog_network_error(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mocker.patch(
         "urllib.request.urlopen",
@@ -125,17 +110,7 @@ def test_get_archive_catalog_network_error(
 
 
 def test_search_catalog() -> None:
-    """Verifica filtragem por múltiplos termos e limitação de resultados.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica filtragem por múltiplos termos e limitação de resultados."""
     items = [
         ArchiveRomEntry("Super Mario World (USA).zip", "Super Mario World (USA)", 100, "url1"),
         ArchiveRomEntry("Super Mario Kart (USA).zip", "Super Mario Kart (USA)", 200, "url2"),
@@ -166,11 +141,6 @@ def test_download_and_extract_rom_uncompressed(
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     entry = ArchiveRomEntry(
         filename="Sample_Game.sfc",
@@ -205,11 +175,6 @@ def test_download_and_extract_rom_zip(
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     entry = ArchiveRomEntry(
         filename="Super Mario World (USA).zip",
@@ -250,11 +215,6 @@ def test_download_and_extract_rom_zip_no_rom(
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     entry = ArchiveRomEntry(
         filename="Invalid.zip",
@@ -290,11 +250,6 @@ def test_fetch_and_ingest_rom(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     entry = ArchiveRomEntry(
         filename="Chrono Trigger (USA).zip",
@@ -334,11 +289,6 @@ def test_run_interactive_snes_fetcher_flow(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     catalog = [
         ArchiveRomEntry("Super Mario World (USA).zip", "Super Mario World (USA)", 100, "url1"),
@@ -371,11 +321,6 @@ def test_fetch_and_ingest_ps1_chd(
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     entry = ArchiveRomEntry(
         filename="Crash Bandicoot (USA).chd",
@@ -406,11 +351,6 @@ def test_run_interactive_fetcher_invalid_platform(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import run_interactive_fetcher
 
@@ -419,17 +359,7 @@ def test_run_interactive_fetcher_invalid_platform(mock_repo_root: Path) -> None:
 
 
 def test_parse_title_metadata() -> None:
-    """Verifica a extração de título limpo, tag de região e informações adicionais.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica a extração de título limpo, tag de região e informações adicionais."""
     from retrogame_lab.fetcher import parse_title_metadata
 
     title1, reg1, extra1 = parse_title_metadata("Resident Evil 2 (USA) (Disc 1) (Rev 1)")
@@ -447,17 +377,7 @@ def test_parse_title_metadata() -> None:
 
 
 def test_format_helpers() -> None:
-    """Verifica renderizadores auxiliares de badges e tamanhos de arquivos.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica renderizadores auxiliares de badges e tamanhos de arquivos."""
     from retrogame_lab.fetcher import format_file_size, format_region_badge
 
     assert "USA" in format_region_badge("USA")
@@ -482,11 +402,6 @@ def test_run_interactive_fetcher_pagination_and_search(
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import run_interactive_fetcher
 
@@ -504,17 +419,7 @@ def test_run_interactive_fetcher_pagination_and_search(
 
 
 def test_resolve_initial_identifier() -> None:
-    """Verifica a resolução dinâmica de coleções e partições por plataforma e termo.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Verifica a resolução dinâmica de coleções e partições por plataforma e termo."""
     from retrogame_lab.fetcher import resolve_initial_identifier
 
     # Identificador customizado tem precedência
@@ -565,11 +470,6 @@ def test_get_archive_catalog_subfolder_names(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada do repositório.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     scratch_dir = mock_repo_root / "scratch"
     scratch_dir.mkdir(parents=True, exist_ok=True)
@@ -599,11 +499,6 @@ def test_find_ps2_partition_with_matches_cache(mock_repo_root: Path) -> None:
     Args:
         mock_repo_root: Fixture de raiz mockada do repositório.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import find_ps2_partition_with_matches
 
@@ -634,11 +529,6 @@ def test_run_interactive_fetcher_letra_and_parte_commands(
         mock_repo_root: Fixture de raiz mockada.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import run_interactive_fetcher
 
@@ -694,11 +584,6 @@ def test_download_and_extract_rom_http_auth_error(
         tmp_path: Diretório temporário fornecido pelo pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     import urllib.error
 
@@ -721,7 +606,19 @@ def test_download_and_extract_rom_http_auth_error(
     with pytest.raises(RuntimeError, match="Acesso restrito no Internet Archive"):
         download_and_extract_rom(entry, tmp_path, platform_code="ps1")
 
-    # Também valida HTTP 500
+    # HTTP 403 também exige autenticação
+    fake_err_403 = urllib.error.HTTPError(
+        url=entry.download_url,
+        code=403,
+        msg="Forbidden",
+        hdrs={},  # type: ignore[arg-type]
+        fp=None,
+    )
+    mocker.patch("urllib.request.urlopen", side_effect=fake_err_403)
+    with pytest.raises(RuntimeError, match="Acesso restrito no Internet Archive"):
+        download_and_extract_rom(entry, tmp_path, platform_code="ps1")
+
+    # HTTP 500 é erro do servidor, não erro de autenticação
     fake_err_500 = urllib.error.HTTPError(
         url=entry.download_url,
         code=500,
@@ -731,8 +628,63 @@ def test_download_and_extract_rom_http_auth_error(
     )
     mocker.patch("urllib.request.urlopen", side_effect=fake_err_500)
 
-    with pytest.raises(RuntimeError, match="Acesso restrito no Internet Archive"):
+    with pytest.raises(RuntimeError, match="Falha durante o download"):
         download_and_extract_rom(entry, tmp_path, platform_code="ps1")
+
+
+def test_download_handles_non_numeric_content_length_and_cleans_unsupported(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Trata Content-Length inválido e remove arquivo temporário de extensão não suportada.
+
+    Args:
+        tmp_path: Diretório temporário fornecido pelo pytest.
+        mocker: Fixture do pytest-mock.
+    """
+    entry = ArchiveRomEntry(
+        filename="archive.rar",
+        title="Archive",
+        size_bytes=10,
+        download_url="https://archive.org/download/test/archive.rar",
+    )
+    mock_resp = mocker.MagicMock()
+    mock_resp.read.side_effect = [b"DATA", b""]
+    mock_resp.headers = {"Content-Length": "unknown"}
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = None
+    mocker.patch("urllib.request.urlopen", return_value=mock_resp)
+
+    with pytest.raises(RuntimeError, match="Formato compactado não suportado"):
+        download_and_extract_rom(entry, tmp_path, platform_code="snes")
+    assert not (tmp_path / "archive.rar").exists()
+
+
+def test_find_ps2_partition_creates_missing_scratch_dir(
+    mock_repo_root: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Cria scratch/ automaticamente antes de gravar o cache da busca remota de PS2.
+
+    Args:
+        mock_repo_root: Raiz isolada sem diretório scratch/.
+        mocker: Fixture do pytest-mock.
+    """
+    from retrogame_lab.fetcher import find_ps2_partition_with_matches
+
+    payload = json.dumps({"result": [{"name": "God of War (USA).chd"}]}).encode("utf-8")
+    mock_resp = mocker.MagicMock()
+    mock_resp.read.return_value = payload
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = None
+    mocker.patch("urllib.request.urlopen", return_value=mock_resp)
+
+    assert not (mock_repo_root / "scratch").exists()
+    found = find_ps2_partition_with_matches("god of war", repo_root=mock_repo_root)
+    assert found == "ps2-redump-usa-chd-part-g_202207"
+    assert (
+        mock_repo_root / "scratch" / "cache_ps2-redump-usa-chd-part-g_202207_files.json"
+    ).is_file()
 
 
 def test_load_env_credentials_and_headers(
@@ -745,11 +697,6 @@ def test_load_env_credentials_and_headers(
         tmp_path: Diretório temporário simulando repo_root.
         monkeypatch: Fixture do pytest para variáveis de ambiente.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import get_ia_auth_headers, load_env_credentials
 
@@ -778,17 +725,7 @@ def test_load_env_credentials_and_headers(
 
 
 def test_render_header_panel_platform_order() -> None:
-    """Garante que o cabeçalho do fetcher exiba as plataformas em ordem cronológica por geração.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Garante que o cabeçalho do fetcher exiba as plataformas em ordem cronológica por geração."""
     from rich.console import Console
 
     from retrogame_lab.fetcher import PLATFORM_ARCHIVE_CONFIGS, render_header_panel
@@ -824,17 +761,7 @@ def test_render_header_panel_platform_order() -> None:
 
 
 def test_render_controls_panel_shows_navigation_shortcuts() -> None:
-    """Garante que os atalhos de paginação e seleção sejam renderizados sem perda pelo Rich.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Garante que os atalhos de paginação e seleção sejam renderizados sem perda pelo Rich."""
     from rich.console import Console
 
     from retrogame_lab.fetcher import render_controls_panel
@@ -859,11 +786,6 @@ def test_get_archive_catalog_sanitizes_cache_identifier(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     mock_response_data = {"result": [{"name": "Game (USA).sfc", "size": "1024"}]}
     mock_resp = mocker.MagicMock()
@@ -893,11 +815,6 @@ def test_download_and_extract_rom_uses_copyfileobj(
         tmp_path: Diretório temporário do pytest.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, "w") as zf:
@@ -930,17 +847,7 @@ def test_download_and_extract_rom_uses_copyfileobj(
 
 
 def test_parse_title_metadata_avoids_substring_false_positives() -> None:
-    """Garante que tags como (Encrypted) ou (Ninja) não sejam confundidas com BRA ou JPN.
-
-    Args:
-        None.
-
-    Returns:
-        None.
-
-    Raises:
-        None.
-    """
+    """Garante que tags como (Encrypted) ou (Ninja) não sejam confundidas com BRA ou JPN."""
     from retrogame_lab.fetcher import parse_title_metadata
 
     clean, region, extra = parse_title_metadata("Game Title (Encrypted) (Ninja)")
@@ -965,11 +872,6 @@ def test_run_interactive_fetcher_rollback_on_switch_error(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import run_interactive_fetcher
 
@@ -1026,11 +928,6 @@ def test_search_alternative_partitions_psp_wii_ps3(
         mock_repo_root: Fixture de raiz mockada do repositório.
         mocker: Fixture do pytest-mock.
 
-    Returns:
-        None.
-
-    Raises:
-        None.
     """
     from retrogame_lab.fetcher import _search_alternative_partitions
 
@@ -1089,8 +986,3 @@ def test_search_alternative_partitions_psp_wii_ps3(
     )
     assert ps3_res is not None
     assert ps3_res[0] == "sony_playstation3_g_part2"
-
-
-
-
-
