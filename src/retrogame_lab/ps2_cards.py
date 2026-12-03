@@ -193,9 +193,7 @@ def _write_ini(path: Path, text: str) -> None:
             pending.unlink(missing_ok=True)
 
 
-def _select_card(
-    cards: Path, serial: str, title: str, assigned: str, new_card: bool
-) -> Path:
+def _select_card(cards: Path, serial: str, title: str, assigned: str, new_card: bool) -> Path:
     """Resolve um cartão individual e protege a etapa de criação inicial.
 
     Args:
@@ -230,7 +228,8 @@ def _select_card(
         raise ValueError(f"O cartão PS2 é um link. Revise o caminho: {card.name}")
     if card.exists():
         if (
-            not card.is_file() or not card.resolve().is_relative_to(cards.resolve())
+            not card.is_file()
+            or not card.resolve().is_relative_to(cards.resolve())
             or card.stat().st_size not in _CARD_SIZES
         ):
             raise ValueError(f"Cartão PS2 inválido ou fora da pasta esperada: {card.name}")
@@ -299,7 +298,8 @@ def prepare_ps2_card(
                 continue
             if any(
                 _value(_read_ini(other), "MemoryCards", f"Slot{slot}_Filename").casefold()
-                == card.name.casefold() for slot in (1, 2)
+                == card.name.casefold()
+                for slot in (1, 2)
             ):
                 raise ValueError(
                     f"O cartão {card.name} já está associado a outro jogo em {other.name}."

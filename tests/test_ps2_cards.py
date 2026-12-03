@@ -24,7 +24,8 @@ def pcsx2(tmp_path: Path) -> Path:
     (emulator / "portable.txt").touch()
     (emulator / "inis" / "PCSX2.ini").write_text(
         "[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename =\nSlot1_Type = Folder\n"
-        "[EmuCore/GS]\nUpscaleMultiplier = 4\n", encoding="utf-8"
+        "[EmuCore/GS]\nUpscaleMultiplier = 4\n",
+        encoding="utf-8",
     )
     return emulator
 
